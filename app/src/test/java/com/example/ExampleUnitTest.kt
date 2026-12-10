@@ -125,6 +125,17 @@ class ExampleUnitTest {
         val sunSvg = com.example.engine.WidgetIcons.resolveSvg("sun")
         assertTrue(sunSvg.contains("<svg"))
     }
+
+    @Test
+    fun gpl3License_filesExistAndMatchStandardText() {
+        val licenseFile = java.io.File("LICENSE.md")
+            .takeIf { it.exists() }
+            ?: java.io.File("../LICENSE.md")
+        assertTrue("LICENSE.md must exist", licenseFile.exists())
+        val text = licenseFile.readText(Charsets.UTF_8)
+        assertTrue(text.contains("GNU GENERAL PUBLIC LICENSE"))
+        assertTrue(text.contains("Version 3, 29 June 2007"))
+    }
 }
 
 
