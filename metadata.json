@@ -1,0 +1,6 @@
+{
+  "name": "Scriptlet",
+  "description": "Scriptable-style JavaScript widget studio for creating, previewing, and pinning live Android home screen widgets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

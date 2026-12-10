@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Scriptlet</string>
+    <string name="widget_label">виджет скриптлета</string>
+    <string name="widget_description">виджет из твоего кода.</string>
+    <string name="widget_config_title">настройка виджета</string>
+    <string name="nav_scripts">скрипты</string>
+    <string name="nav_templates">шаблоны и апи</string>
+    <string name="action_new_script">новый скрипт</string>
+    <string name="action_paste_script">вставить код</string>
+    <string name="action_run">пуск</string>
+    <string name="action_pin_widget">на экран</string>
+    <string name="action_save">сейв</string>
+    <string name="search_scripts_hint">поиск скриптов…</string>
+    <string name="empty_scripts_title">пока пустовато</string>
+    <string name="empty_scripts_subtitle">пиши или вставляй код — он сразу превратится в виджет на рабочий стол.</string>
+</resources>
