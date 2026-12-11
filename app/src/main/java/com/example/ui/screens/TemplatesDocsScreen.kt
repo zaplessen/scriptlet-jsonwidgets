@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,12 +28,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,8 +52,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -54,11 +64,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.ScriptTemplate
 import com.example.data.StarterScripts
 import com.example.ui.components.parseHexColor
@@ -143,13 +158,24 @@ btn.cornerRadius = 10;
     ),
     ApiDocEntry(
         title = "Sensors (датчики)",
-        summary = "акселерометр, гироскоп, компас, свет, давление, приближение и наклон телефона.",
+        summary = "акселерометр, гироскоп, компас, свет, давление, приближение, шагомер и наклон телефона.",
         snippet = """
 var acc = Sensors.accelerometer();
 var comp = Sensors.compass();
 var lux = Sensors.lux();
+var st = Sensors.steps();
 w.addText("X: " + acc.x + " Y: " + acc.y + " Z: " + acc.z);
-w.addText("компас: " + comp.degrees + "° (" + comp.direction + ")");
+w.addText("шаги: " + st.today + " • компас: " + comp.degrees + "°");
+        """.trimIndent()
+    ),
+    ApiDocEntry(
+        title = "Activity (шаги и активность)",
+        summary = "шагомер за сегодня и с загрузки, дистанция, калории, активные минуты, темп (шаг/мин) и статус: покой, ходьба или бег.",
+        snippet = """
+var a = Activity.summary();
+w.addText("шагов сегодня: " + a.today + " / " + a.goal);
+w.addText(a.stateName + " • " + a.distanceKm + " км • " + a.calories + " ккал");
+w.addText("темп: " + a.cadence + " ш/мин • с загрузки: " + a.sinceBoot);
         """.trimIndent()
     ),
     ApiDocEntry(
@@ -212,10 +238,47 @@ fun TemplatesDocsScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val ext = LocalScriptletColors.current
+
+    var hasActivityPerm by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACTIVITY_RECOGNITION
+                ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val activityPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasActivityPerm = granted
+        scope.launch {
+            snackbarHostState.showSnackbar(
+                if (granted) "доступ к шагам и физ. активности разрешён" else "доступ к физ. активности отклонён"
+            )
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasActivityPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACTIVITY_RECOGNITION
+                    ) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -400,6 +463,39 @@ fun TemplatesDocsScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (doc.title.startsWith("Activity")) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    FilterChip(
+                                        selected = hasActivityPerm,
+                                        onClick = {
+                                            if (!hasActivityPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                activityPermLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                                            }
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (hasActivityPerm) {
+                                                    Icons.Rounded.CheckCircle
+                                                } else {
+                                                    Icons.Rounded.DirectionsWalk
+                                                },
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = if (hasActivityPerm) {
+                                                    "доступ к физ. активности разрешён"
+                                                } else {
+                                                    "разрешить доступ к физ. активности"
+                                                },
+                                                fontSize = 12.sp
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("docs_activity_permission_chip")
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Box(
                                     modifier = Modifier

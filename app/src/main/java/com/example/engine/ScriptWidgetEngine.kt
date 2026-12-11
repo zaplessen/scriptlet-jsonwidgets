@@ -573,13 +573,55 @@ class ScriptWidgetEngine(
                     val near = r.available && r.x < 5.0
                     """{"available":${r.available},"distanceCm":$cm,"near":$near}"""
                 }
-                "steps" -> {
-                    val r = sensorReader.readSensor(Sensor.TYPE_STEP_COUNTER)
-                    val steps = r.x.roundToInt().coerceAtLeast(0)
-                    """{"available":${r.available},"steps":$steps}"""
+                "steps", "step_counter", "stepcounter" -> readActivityJson(includeMotion = false)
+                "step_detector", "stepdetector" -> {
+                    val perm = sensorReader.hasActivityPermission()
+                    val present = sensorReader.hasStepDetectorSensor()
+                    """{"available":${perm && present},"sensorPresent":$present,"permissionGranted":$perm}"""
                 }
+                "activity" -> readActivityJson(includeMotion = true)
                 else -> """{"available":false}"""
             }
+        }
+
+        fun readActivityJson(includeMotion: Boolean = true): String {
+            val s = sensorReader.readStepActivitySnapshot(includeMotionClassification = includeMotion)
+            return buildString {
+                append('{')
+                append("\"available\":").append(s.available)
+                append(",\"permissionGranted\":").append(s.permissionGranted)
+                append(",\"sensorPresent\":").append(s.sensorPresent)
+                append(",\"steps\":").append(s.sinceBootSteps)
+                append(",\"today\":").append(s.todaySteps)
+                append(",\"sinceBoot\":").append(s.sinceBootSteps)
+                append(",\"goal\":").append(s.goal)
+                append(",\"progress\":").append(s.progress)
+                append(",\"percent\":").append(s.percent)
+                append(",\"distanceMeters\":").append(s.distanceMeters)
+                append(",\"distanceKm\":").append(s.distanceKm)
+                append(",\"calories\":").append(s.calories)
+                append(",\"activeMinutes\":").append(s.activeMinutes)
+                append(",\"cadence\":").append(s.cadenceSpm)
+                append(",\"state\":").append(escapeJsString(s.state))
+                append(",\"stateName\":").append(escapeJsString(s.stateRu))
+                append(",\"isMoving\":").append(s.isMoving)
+                append(",\"motionIntensity\":").append(s.motionIntensity)
+                append('}')
+            }
+        }
+
+        fun hasActivityPermission(): Boolean = sensorReader.hasActivityPermission()
+
+        fun activityGoal(newGoal: Double): Int {
+            return if (newGoal > 0.0) {
+                sensorReader.setDailyStepGoal(newGoal.roundToInt())
+            } else {
+                sensorReader.getDailyStepGoal()
+            }
+        }
+
+        fun resetTodaySteps() {
+            sensorReader.resetTodaySteps()
         }
 
         fun availableSensorsJson(): String {
@@ -1465,7 +1507,37 @@ class ScriptWidgetEngine(
                 pressure: function() { return JSON.parse(String(__host.readSensorJson("pressure"))); },
                 proximity: function() { return JSON.parse(String(__host.readSensorJson("proximity"))); },
                 steps: function() { return JSON.parse(String(__host.readSensorJson("steps"))); },
+                stepCounter: function() { return JSON.parse(String(__host.readSensorJson("steps"))); },
+                stepDetector: function() { return JSON.parse(String(__host.readSensorJson("step_detector"))); },
+                activity: function() { return JSON.parse(String(__host.readActivityJson(true))); },
+                hasActivityPermission: function() { return Boolean(__host.hasActivityPermission()); },
                 available: function() { return JSON.parse(String(__host.availableSensorsJson())); }
+            };
+
+            var Activity = {
+                summary: function() { return JSON.parse(String(__host.readActivityJson(true))); },
+                current: function() { return JSON.parse(String(__host.readActivityJson(true))); },
+                steps: function() { return JSON.parse(String(__host.readActivityJson(false))); },
+                todaySteps: function() { return Number(this.steps().today || 0); },
+                totalSteps: function() { return Number(this.steps().sinceBoot || 0); },
+                sinceBoot: function() { return Number(this.steps().sinceBoot || 0); },
+                distanceMeters: function() { return Number(this.steps().distanceMeters || 0); },
+                distanceKm: function() { return Number(this.steps().distanceKm || 0); },
+                calories: function() { return Number(this.steps().calories || 0); },
+                activeMinutes: function() { return Number(this.steps().activeMinutes || 0); },
+                cadence: function() { return Number(this.summary().cadence || 0); },
+                state: function() { return String(this.summary().state || "still"); },
+                stateName: function() { return String(this.summary().stateName || "покой"); },
+                isMoving: function() { return Boolean(this.summary().isMoving); },
+                motionIntensity: function() { return Number(this.summary().motionIntensity || 0); },
+                goal: function(target) {
+                    var v = (target !== undefined && target !== null && Number(target) > 0) ? Number(target) : -1;
+                    return Number(__host.activityGoal(v));
+                },
+                progress: function() { return Number(this.steps().progress || 0); },
+                percent: function() { return Number(this.steps().percent || 0); },
+                resetToday: function() { __host.resetTodaySteps(); },
+                hasPermission: function() { return Boolean(__host.hasActivityPermission()); }
             };
 
             var Device = {

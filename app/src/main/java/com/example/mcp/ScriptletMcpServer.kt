@@ -832,11 +832,18 @@ class ScriptletMcpServer(
             }
 
             "get_device_snapshot" -> {
-                val sensors = SensorSnapshotReader(appContext).availableSensorKeys()
+                val reader = SensorSnapshotReader(appContext)
+                val sensors = reader.availableSensorKeys()
+                val activity = reader.readStepActivitySnapshot(includeMotionClassification = false)
                 val nowStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
                 ScriptletMcpBridge.recordRequest("tool:get_device_snapshot", "${sensors.size} датчиков")
                 toolSuccess(buildJsonObject {
                     put("localTime", nowStr)
+                    put("activityPermissionGranted", activity.permissionGranted)
+                    put("hasStepCounter", activity.sensorPresent)
+                    put("todaySteps", activity.todaySteps)
+                    put("sinceBootSteps", activity.sinceBootSteps)
+                    put("activityState", activity.state)
                     put("availableSensors", buildJsonArray { sensors.forEach { add(JsonPrimitive(it)) } })
                 }.toString())
             }

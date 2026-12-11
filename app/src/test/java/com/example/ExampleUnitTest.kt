@@ -136,6 +136,26 @@ class ExampleUnitTest {
         assertTrue(text.contains("GNU GENERAL PUBLIC LICENSE"))
         assertTrue(text.contains("Version 3, 29 June 2007"))
     }
+
+    @Test
+    fun activityApi_manifestGuideAndTemplate_areConfigured() {
+        val manifestFile = java.io.File("app/src/main/AndroidManifest.xml")
+            .takeIf { it.exists() }
+            ?: java.io.File("src/main/AndroidManifest.xml")
+        assertTrue(manifestFile.exists())
+        assertTrue(manifestFile.readText().contains("android.permission.ACTIVITY_RECOGNITION"))
+
+        val guide = com.example.mcp.ScriptletSkillGuide.SCRIPTLET_INSTRUCTION
+        assertTrue(guide.contains("Activity"))
+        assertTrue(guide.contains("todaySteps()"))
+        assertTrue(guide.contains("Sensors"))
+        assertTrue(guide.contains("stepCounter()"))
+
+        val hasActivityTemplate = com.example.data.StarterScripts.templates.any {
+            it.id == "activity_steps" && it.code.contains("Activity.summary()")
+        }
+        assertTrue(hasActivityTemplate)
+    }
 }
 
 

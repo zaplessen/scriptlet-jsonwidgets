@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -36,6 +41,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
@@ -69,6 +75,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +97,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.net.Uri
 import androidx.compose.material.icons.rounded.Hub
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.engine.ConsoleLevel
 import com.example.engine.WidgetGridSize
 import com.example.engine.WidgetOverflowMode
@@ -132,6 +143,7 @@ fun EditorScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val clipboard = LocalClipboardManager.current
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
@@ -143,6 +155,51 @@ fun EditorScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var showParamDialog by remember { mutableStateOf(false) }
     var showGridPicker by remember { mutableStateOf(false) }
+
+    var hasActivityPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACTIVITY_RECOGNITION
+                ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val activityPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasActivityPermission = granted
+        if (granted) {
+            onRun()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACTIVITY_RECOGNITION
+                    ) == PackageManager.PERMISSION_GRANTED
+                if (nowGranted != hasActivityPermission) {
+                    hasActivityPermission = nowGranted
+                    if (nowGranted) onRun()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val usesActivityApi = remember(state.code) {
+        state.code.contains("Activity.") ||
+            state.code.contains("Sensors.steps") ||
+            state.code.contains("Sensors.stepCounter") ||
+            state.code.contains("Sensors.stepDetector") ||
+            state.code.contains("Sensors.activity")
+    }
 
     LaunchedEffect(state.scriptId) {
         if (state.scriptId > 0L) {
@@ -246,7 +303,12 @@ fun EditorScreen(
                         )
                     }
                     Button(
-                        onClick = onRun,
+                        onClick = {
+                            if (usesActivityApi && !hasActivityPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                            }
+                            onRun()
+                        },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.secondary,
@@ -329,6 +391,15 @@ fun EditorScreen(
                             onOpenParam = { showParamDialog = true },
                             onPinWidget = onPinWidget
                         )
+                        if (usesActivityApi && !hasActivityPermission) {
+                            ActivityPermissionBanner(
+                                onGrantClick = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                        activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                                    }
+                                }
+                            )
+                        }
                         WidgetPreviewStage(
                             spec = state.executionResult?.widget,
                             gridSize = state.selectedGridSize,
@@ -493,6 +564,17 @@ fun EditorScreen(
                                 softWrap = false
                             )
                         }
+                    }
+
+                    if (usesActivityApi && !hasActivityPermission) {
+                        ActivityPermissionBanner(
+                            onGrantClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                                }
+                            },
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
 
                     AnimatedVisibility(visible = showPreview && !isImeVisible) {
@@ -1010,3 +1092,51 @@ private fun ConsolePanel(
         }
     }
 }
+
+@Composable
+private fun ActivityPermissionBanner(
+    onGrantClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.DirectionsWalk,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = "нужен доступ к физической активности для шагомера",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = onGrantClick,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("grant_activity_permission_button")
+            ) {
+                Text(
+                    text = "разрешить",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+

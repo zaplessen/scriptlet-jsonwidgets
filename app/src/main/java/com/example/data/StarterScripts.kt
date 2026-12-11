@@ -528,6 +528,75 @@ r3.textColor = new Color("#312E81");
 
 Script.setWidget(w);
             """.trimIndent()
+        ),
+        ScriptTemplate(
+            id = "activity_steps",
+            name = "шагомер и активность",
+            description = "живые шаги за день, дистанция, калории, темп и текущее состояние (покой / ходьба / бег).",
+            category = "здоровье",
+            accentHex = "#10B981",
+            defaultSize = "4x2",
+            code = """
+var w = new ListWidget();
+w.backgroundColor = new Color("#FFFFFF");
+w.setPadding(14, 14, 12, 14);
+w.spacing = 6;
+
+var act = Activity.summary();
+
+var top = w.addStack();
+top.layoutHorizontally();
+top.centerAlignContent();
+top.addIcon("fire", 20);
+top.addSpacer(6);
+var title = top.addText("активность");
+title.font = Font.boldSystemFont(14);
+title.textColor = new Color("#0F172A");
+top.addSpacer();
+
+var chipBg = act.isMoving ? new Color("#DCFCE7") : new Color("#F1F5F9");
+var chipFg = act.isMoving ? new Color("#15803D") : new Color("#475569");
+top.addChip(act.stateName, chipBg, chipFg);
+
+var mid = w.addStack();
+mid.layoutHorizontally();
+mid.bottomAlignContent();
+var big = mid.addText(String(act.today));
+big.font = Font.boldSystemFont(28);
+big.textColor = new Color("#0F172A");
+mid.addSpacer(6);
+var sub = mid.addText("/ " + act.goal + " шаг.");
+sub.font = Font.mediumSystemFont(12);
+sub.textColor = new Color("#64748B");
+mid.addSpacer();
+var pct = mid.addText(act.percent + "%");
+pct.font = Font.boldSystemFont(14);
+pct.textColor = new Color("#10B981");
+
+var bar = w.addProgress(act.today, act.goal);
+bar.color = new Color("#10B981");
+bar.trackColor = new Color("#E2E8F0");
+bar.height = 7;
+
+var foot = w.addStack();
+foot.layoutHorizontally();
+foot.centerAlignContent();
+var metrics = foot.addText(act.distanceKm + " км • " + act.calories + " ккал • " + act.cadence + " ш/мин");
+metrics.font = Font.systemFont(11);
+metrics.textColor = new Color("#64748B");
+foot.addSpacer();
+var boot = foot.addText("всего: " + act.sinceBoot);
+boot.font = Font.systemFont(10.5);
+boot.textColor = new Color("#94A3B8");
+
+if (!act.permissionGranted) {
+  var warn = w.addText("разреши доступ к физ. активности в редакторе");
+  warn.font = Font.mediumSystemFont(11);
+  warn.textColor = new Color("#EF4444");
+}
+
+Script.setWidget(w);
+            """.trimIndent()
         )
     )
 

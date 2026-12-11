@@ -69,6 +69,7 @@ val EditorQuickSnippets = listOf(
     QuickSnippet("Font.", "Font.boldSystemFont(16)"),
     QuickSnippet("Request()", "var data = new Request(\"https://\").loadJSON();\n"),
     QuickSnippet("Sensors.", "var a = Sensors.accelerometer();\n"),
+    QuickSnippet("Activity.", "var act = Activity.summary();\n"),
     QuickSnippet("Time.", "Time.until(\"18:00\").formatted"),
     QuickSnippet("Device.", "Device.batteryLevel()"),
     QuickSnippet("setWidget", "Script.setWidget(w);")
@@ -198,7 +199,7 @@ private class JsSyntaxVisualTransformation : VisualTransformation {
 
     private val apiSymbols = setOf(
         "ListWidget", "WidgetButton", "WidgetSvg", "Svg", "Color", "Font", "Request",
-        "Device", "Sensors", "Time", "Storage", "Keychain", "Script", "console",
+        "Device", "Sensors", "Activity", "Time", "Storage", "Keychain", "Script", "console",
         "config", "args", "Date", "Math", "JSON", "Number", "String", "Array", "Object"
     )
 
