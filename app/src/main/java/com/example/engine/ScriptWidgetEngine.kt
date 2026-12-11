@@ -56,6 +56,15 @@ class ScriptWidgetEngine(
             .build()
     }
 
+    private val previewHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(1_400, TimeUnit.MILLISECONDS)
+            .readTimeout(1_400, TimeUnit.MILLISECONDS)
+            .writeTimeout(1_400, TimeUnit.MILLISECONDS)
+            .callTimeout(1_800, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     private class ScriptTimeoutException(message: String) : RuntimeException(message)
 
     private object AndroidRhinoContextFactory : ContextFactory() {
@@ -69,9 +78,24 @@ class ScriptWidgetEngine(
 
         override fun observeInstructionCount(cx: RhinoContext?, instructionCount: Int) {
             val startMs = cx?.getThreadLocal("start_ms") as? Long ?: return
-            if (System.currentTimeMillis() - startMs > MAX_EXECUTION_MS) {
-                throw ScriptTimeoutException("скрипт завис дольше ${MAX_EXECUTION_MS}мс. проверь нет ли бесконечного цикла.")
+            val limitMs = (cx.getThreadLocal("max_exec_ms") as? Long) ?: MAX_EXECUTION_MS
+            if (System.currentTimeMillis() - startMs > limitMs) {
+                throw ScriptTimeoutException("скрипт завис дольше ${limitMs}мс. проверь нет ли бесконечного цикла.")
             }
+        }
+    }
+
+    @Volatile
+    private var compiledPreamble: org.mozilla.javascript.Script? = null
+    private val preambleCompileLock = Any()
+
+    private fun getOrCompilePreamble(cx: RhinoContext): org.mozilla.javascript.Script {
+        compiledPreamble?.let { return it }
+        synchronized(preambleCompileLock) {
+            compiledPreamble?.let { return it }
+            val script = cx.compileString(SCRIPTABLE_PREAMBLE_JS, "scriptable_api.js", 1, null)
+            compiledPreamble = script
+            return script
         }
     }
 
@@ -82,7 +106,8 @@ class ScriptWidgetEngine(
         gridSize: WidgetGridSize = WidgetGridSize.fromFamily(widgetFamily),
         runsInWidget: Boolean = false,
         widgetParameter: String = "",
-        widgetAction: String = ""
+        widgetAction: String = "",
+        previewMode: Boolean = false
     ): ScriptExecutionResult = withContext(Dispatchers.IO) {
         val startMs = System.currentTimeMillis()
         val logs = mutableListOf<ConsoleEntry>()
@@ -97,6 +122,7 @@ class ScriptWidgetEngine(
             runsInWidget = runsInWidget,
             widgetParameter = widgetParameter,
             widgetAction = widgetAction,
+            previewMode = previewMode,
             logs = logs
         )
 
@@ -110,6 +136,7 @@ class ScriptWidgetEngine(
                 runsInWidget = runsInWidget,
                 widgetParameter = widgetParameter,
                 widgetAction = "",
+                previewMode = previewMode,
                 logs = logs
             )
         }
@@ -138,11 +165,12 @@ class ScriptWidgetEngine(
         runsInWidget: Boolean,
         widgetParameter: String,
         widgetAction: String,
+        previewMode: Boolean,
         logs: MutableList<ConsoleEntry>
     ): PassOutcome {
         val host = JsHostBridge(
             context = appContext,
-            httpClient = httpClient,
+            httpClient = if (previewMode) previewHttpClient else httpClient,
             sensorReader = sensorReader,
             scriptId = scriptId,
             runsInWidget = runsInWidget,
@@ -155,6 +183,7 @@ class ScriptWidgetEngine(
         val cx = AndroidRhinoContextFactory.enterContext()
         try {
             cx.putThreadLocal("start_ms", startMs)
+            cx.putThreadLocal("max_exec_ms", if (previewMode) MAX_PREVIEW_EXECUTION_MS else MAX_EXECUTION_MS)
             val scope = cx.initStandardObjects()
 
             val wrappedHost = RhinoContext.javaToJS(host, scope)
@@ -178,7 +207,7 @@ class ScriptWidgetEngine(
             """.trimIndent()
 
             cx.evaluateString(scope, configJson, "config.js", 1, null)
-            cx.evaluateString(scope, SCRIPTABLE_PREAMBLE_JS, "scriptable_api.js", 1, null)
+            getOrCompilePreamble(cx).exec(cx, scope)
             cx.evaluateString(scope, preprocessed, "widget_script.js", 1, null)
 
             if (host.widgetJson == null) {
@@ -651,7 +680,8 @@ class ScriptWidgetEngine(
     }
 
     companion object {
-        private const val MAX_EXECUTION_MS = 4_500L
+        private const val MAX_EXECUTION_MS = 8_000L
+        private const val MAX_PREVIEW_EXECUTION_MS = 10_000L
 
         private fun escapeJsString(value: String): String {
             val sb = StringBuilder("\"")

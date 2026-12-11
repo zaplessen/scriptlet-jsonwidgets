@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DirectionsWalk
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewCarousel
@@ -85,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -101,9 +104,13 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.engine.ConsoleLevel
+import com.example.engine.SensorSnapshotReader
 import com.example.engine.WidgetGridSize
 import com.example.engine.WidgetOverflowMode
+import com.example.mcp.BackgroundHelper
+import com.example.mcp.ScriptletMcpService
 import com.example.ui.components.CodeEditorField
 import com.example.ui.components.MargyCodeSheet
 import com.example.ui.components.WidgetPreviewStage
@@ -165,12 +172,20 @@ fun EditorScreen(
                 ) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var isIgnoringBattery by remember {
+        mutableStateOf(BackgroundHelper.isIgnoringBatteryOptimizations(context))
+    }
+    val isServiceRunning by ScriptletMcpService.isServiceRunning.collectAsStateWithLifecycle()
 
     val activityPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasActivityPermission = granted
         if (granted) {
+            SensorSnapshotReader.ensureContinuousTracking(context)
+            if (BackgroundHelper.isBackgroundEnabled(context)) {
+                ScriptletMcpService.startForegroundMcp(context)
+            }
             onRun()
         }
     }
@@ -178,6 +193,7 @@ fun EditorScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                isIgnoringBattery = BackgroundHelper.isIgnoringBatteryOptimizations(context)
                 val nowGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
                     ContextCompat.checkSelfPermission(
                         context,
@@ -185,7 +201,13 @@ fun EditorScreen(
                     ) == PackageManager.PERMISSION_GRANTED
                 if (nowGranted != hasActivityPermission) {
                     hasActivityPermission = nowGranted
-                    if (nowGranted) onRun()
+                    if (nowGranted) {
+                        SensorSnapshotReader.ensureContinuousTracking(context)
+                        if (BackgroundHelper.isBackgroundEnabled(context)) {
+                            ScriptletMcpService.startForegroundMcp(context)
+                        }
+                        onRun()
+                    }
                 }
             }
         }
@@ -391,14 +413,46 @@ fun EditorScreen(
                             onOpenParam = { showParamDialog = true },
                             onPinWidget = onPinWidget
                         )
-                        if (usesActivityApi && !hasActivityPermission) {
-                            ActivityPermissionBanner(
-                                onGrantClick = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                        activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
-                                    }
+                        if (usesActivityApi) {
+                            when {
+                                !hasActivityPermission -> {
+                                    EditorActionBanner(
+                                        icon = Icons.Rounded.DirectionsWalk,
+                                        text = "нужен доступ к физической активности для шагомера",
+                                        actionLabel = "разрешить",
+                                        testTag = "grant_activity_permission_button",
+                                        onActionClick = {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                                            }
+                                        }
+                                    )
                                 }
-                            )
+                                !isIgnoringBattery -> {
+                                    EditorActionBanner(
+                                        icon = Icons.Rounded.BatteryChargingFull,
+                                        text = "отключи экономию батареи, чтобы шаги считались в фоне",
+                                        actionLabel = "отключить",
+                                        testTag = "editor_battery_optimization_button",
+                                        onActionClick = {
+                                            runCatching {
+                                                context.startActivity(BackgroundHelper.buildBatteryOptimizationIntent(context))
+                                            }
+                                        }
+                                    )
+                                }
+                                !isServiceRunning -> {
+                                    EditorActionBanner(
+                                        icon = Icons.Rounded.Sync,
+                                        text = "включи фон, чтобы шаги считались непрерывно",
+                                        actionLabel = "включить",
+                                        testTag = "editor_start_background_button",
+                                        onActionClick = {
+                                            ScriptletMcpService.startForegroundMcp(context)
+                                        }
+                                    )
+                                }
+                            }
                         }
                         WidgetPreviewStage(
                             spec = state.executionResult?.widget,
@@ -566,15 +620,49 @@ fun EditorScreen(
                         }
                     }
 
-                    if (usesActivityApi && !hasActivityPermission) {
-                        ActivityPermissionBanner(
-                            onGrantClick = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                    activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
-                                }
-                            },
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
+                    if (usesActivityApi) {
+                        when {
+                            !hasActivityPermission -> {
+                                EditorActionBanner(
+                                    icon = Icons.Rounded.DirectionsWalk,
+                                    text = "нужен доступ к физической активности для шагомера",
+                                    actionLabel = "разрешить",
+                                    testTag = "grant_activity_permission_button",
+                                    onActionClick = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                            activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                                        }
+                                    },
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            !isIgnoringBattery -> {
+                                EditorActionBanner(
+                                    icon = Icons.Rounded.BatteryChargingFull,
+                                    text = "отключи экономию батареи, чтобы шаги считались в фоне",
+                                    actionLabel = "отключить",
+                                    testTag = "editor_battery_optimization_button",
+                                    onActionClick = {
+                                        runCatching {
+                                            context.startActivity(BackgroundHelper.buildBatteryOptimizationIntent(context))
+                                        }
+                                    },
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            !isServiceRunning -> {
+                                EditorActionBanner(
+                                    icon = Icons.Rounded.Sync,
+                                    text = "включи фон, чтобы шаги считались непрерывно",
+                                    actionLabel = "включить",
+                                    testTag = "editor_start_background_button",
+                                    onActionClick = {
+                                        ScriptletMcpService.startForegroundMcp(context)
+                                    },
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                        }
                     }
 
                     AnimatedVisibility(visible = showPreview && !isImeVisible) {
@@ -1094,8 +1182,12 @@ private fun ConsolePanel(
 }
 
 @Composable
-private fun ActivityPermissionBanner(
-    onGrantClick: () -> Unit,
+private fun EditorActionBanner(
+    icon: ImageVector,
+    text: String,
+    actionLabel: String,
+    testTag: String,
+    onActionClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1112,24 +1204,24 @@ private fun ActivityPermissionBanner(
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.DirectionsWalk,
+                imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = "нужен доступ к физической активности для шагомера",
+                text = text,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.weight(1f)
             )
             TextButton(
-                onClick = onGrantClick,
+                onClick = onActionClick,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.testTag("grant_activity_permission_button")
+                modifier = Modifier.testTag(testTag)
             ) {
                 Text(
-                    text = "разрешить",
+                    text = actionLabel,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

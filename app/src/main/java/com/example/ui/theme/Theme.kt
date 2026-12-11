@@ -41,7 +41,7 @@ private val ScriptletLightColorScheme = lightColorScheme(
     primary = CyanPrimaryLight,
     onPrimary = Color.White,
     primaryContainer = CyanContainerLight,
-    onPrimaryContainer = Color(0xFF003266),
+    onPrimaryContainer = Color(0xFF111111),
     secondary = EmeraldLight,
     onSecondary = Color.White,
     secondaryContainer = EmeraldContainerLight,
@@ -61,11 +61,11 @@ private val ScriptletLightColorScheme = lightColorScheme(
     surfaceVariant = StudioLightSurfaceElevated,
     onSurfaceVariant = TextSecondaryLight,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = StudioLightBg,
+    surfaceContainerLow = StudioLightSurface,
     surfaceContainer = StudioLightSurfaceElevated,
-    surfaceContainerHigh = Color(0xFFE2E8F0),
+    surfaceContainerHigh = Color(0xFFEAEAEB),
     outline = StudioLightBorder,
-    outlineVariant = Color(0xFFCBD5E1)
+    outlineVariant = Color(0xFFDCDCDC)
 )
 
 private val ScriptletDarkColorScheme = darkColorScheme(
@@ -100,9 +100,9 @@ private val ScriptletDarkColorScheme = darkColorScheme(
 )
 
 private val ScriptletShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp)
+    small = SmoothRoundedCornerShape(12.dp, DEFAULT_CORNER_SMOOTHING),
+    medium = SmoothRoundedCornerShape(22.dp, DEFAULT_CORNER_SMOOTHING),
+    large = SmoothRoundedCornerShape(28.dp, DEFAULT_CORNER_SMOOTHING)
 )
 
 @Composable

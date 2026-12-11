@@ -13,48 +13,38 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DirectionsWalk
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,9 +66,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.ScriptTemplate
 import com.example.data.StarterScripts
-import com.example.ui.components.parseHexColor
-import com.example.ui.theme.LocalScriptletColors
+import com.example.engine.WidgetGridSize
+import com.example.engine.WidgetSpec
+import com.example.ui.components.BackgroundSettingsDialog
+import com.example.ui.components.MinimalistAppHeader
+import com.example.ui.components.MinimalistShowcaseCard
+import com.example.ui.components.MinimalistVerticalScrollbar
+import com.example.ui.theme.DEFAULT_CORNER_SMOOTHING
 import com.example.ui.theme.SfProFontFamily
+import com.example.ui.theme.SmoothRoundedCornerShape
+import com.example.viewmodel.ScriptletViewModel
 import kotlinx.coroutines.launch
 
 private data class ApiDocEntry(
@@ -201,7 +198,7 @@ w.addText(pct + "% • RAM " + ram + "% • " + net);
     ),
     ApiDocEntry(
         title = "Страницы и скролл (addPage / addScroll)",
-        summary = "если расписание или список не влезает в 2×2 или 4×2 — разбей его на страницы как вкладки или сделай вертикальный скролл. без правки кода режим можно переключать кнопкой над превью.",
+        summary = "если расписание или список не влезает в 2×2 или 4×2 — разбей его на страницы как вкладки или сделай вертикальный скролл.",
         snippet = """
 var w = new ListWidget();
 var p1 = w.addPage("пн");
@@ -210,16 +207,12 @@ p1.addText("10:30 физика");
 
 var p2 = w.addPage("вт");
 p2.addText("09:00 история");
-
-// или прокручиваемый блок:
-// w.scrollable = true;
-// var list = w.addScroll();
 Script.setWidget(w);
         """.trimIndent()
     ),
     ApiDocEntry(
         title = "SVG и цветные иконки (addSvg / addIcon)",
-        summary = "встраивай любые цветные SVG-картинки (path, circle, градиенты) и 50+ встроенных цветных иконок (sun, cloud, rain, bolt, fire, heart, chart, calendar и др.).",
+        summary = "встраивай любые цветные SVG-картинки и 50+ встроенных цветных иконок (sun, cloud, rain, bolt, fire, heart, chart, calendar и др.).",
         snippet = """
 var row = w.addStack();
 row.layoutHorizontally();
@@ -234,16 +227,20 @@ row.addSvg('<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#38BDF8
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TemplatesDocsScreen(
+    cardPreviews: Map<String, WidgetSpec?>,
+    loadingPreviewKeys: Set<String> = emptySet(),
     onUseTemplate: (ScriptTemplate) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val ext = LocalScriptletColors.current
+    val listState = rememberLazyListState()
+
+    var showApiSheet by remember { mutableStateOf(false) }
+    var showBackgroundDialog by remember { mutableStateOf(false) }
 
     var hasActivityPerm by remember {
         mutableStateOf(
@@ -280,155 +277,153 @@ fun TemplatesDocsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.ime),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "шаблоны и апи",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .statusBarsPadding()
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            MinimalistAppHeader(
+                title = "скриптлет",
+                leadingAction = {
+                    IconButton(onClick = { showBackgroundDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "фоновая работа и разрешения",
+                            tint = Color(0xFF71717A),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .padding(horizontal = 16.dp)
-        ) {
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                SegmentedButton(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    modifier = Modifier.testTag("tab_templates")
-                ) {
-                    Text("шаблоны")
-                }
-                SegmentedButton(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    modifier = Modifier.testTag("tab_api_docs")
-                ) {
-                    Text("апи-шпаргалка")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (selectedTab == 0) {
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(StarterScripts.templates, key = { it.id }) { template ->
-                        val accent = parseHexColor(template.accentHex, MaterialTheme.colorScheme.primary)
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ),
-                            border = BorderStroke(1.dp, ext.borderSubtle),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = accent,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = template.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant
-                                    ) {
-                                        Text(
-                                            text = template.category,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = accent,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = template.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Button(
-                                        onClick = { onUseTemplate(template) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("use_template_${template.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("взять шаблон")
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            clipboard.setText(AnnotatedString(template.code))
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar("код «${template.name}» скопирован")
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = "скопировать код"
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                trailingAction = {
+                    IconButton(
+                        onClick = { showApiSheet = true },
+                        modifier = Modifier.testTag("tab_api_docs")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Code,
+                            contentDescription = "апи-шпаргалка",
+                            tint = Color(0xFF111111),
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
-            } else {
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter
+            ) {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    state = listState,
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 6.dp,
+                        bottom = 120.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    items(StarterScripts.templates, key = { it.id }) { template ->
+                        val previewKey = ScriptletViewModel.templatePreviewKey(template.id)
+                        val previewSpec = cardPreviews[previewKey]
+                        val gridSize = WidgetGridSize.parse(template.defaultSize)
+
+                        MinimalistShowcaseCard(
+                            title = template.name,
+                            description = template.description,
+                            previewSpec = previewSpec,
+                            gridSize = gridSize,
+                            fallbackPreviewLabel = "предпросмотр\nшаблона",
+                            isPreviewLoading = previewSpec == null && previewKey in loadingPreviewKeys,
+                            onClick = { onUseTemplate(template) },
+                            modifier = Modifier.testTag("use_template_${template.id}"),
+                            topTrailingSlot = {
+                                IconButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(template.code))
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("код «${template.name}» скопирован")
+                                        }
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "скопировать код",
+                                        tint = Color(0xFFB4B4BA),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+
+                MinimalistVerticalScrollbar(
+                    listState = listState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(end = 6.dp, top = 10.dp, bottom = 108.dp)
+                )
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 90.dp)
+        )
+    }
+
+    if (showApiSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+        val docCardShape = remember { SmoothRoundedCornerShape(20.dp, DEFAULT_CORNER_SMOOTHING) }
+        val snippetShape = remember { SmoothRoundedCornerShape(14.dp, DEFAULT_CORNER_SMOOTHING) }
+
+        ModalBottomSheet(
+            onDismissRequest = { showApiSheet = false },
+            sheetState = sheetState,
+            containerColor = Color.White,
+            shape = SmoothRoundedCornerShape(
+                topStart = 28.dp,
+                topEnd = 28.dp,
+                cornerSmoothing = DEFAULT_CORNER_SMOOTHING
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+            ) {
+                Text(
+                    text = "апи-шпаргалка",
+                    fontFamily = SfProFontFamily,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF111111),
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 28.dp)
                 ) {
                     items(ScriptableApiDocs, key = { it.title }) { doc ->
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ),
-                            border = BorderStroke(1.dp, ext.borderSubtle),
+                        Surface(
+                            shape = docCardShape,
+                            color = Color(0xFFFAFAFA),
+                            border = BorderStroke(1.dp, Color(0xFFE5E5E5)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
@@ -439,8 +434,8 @@ fun TemplatesDocsScreen(
                                     Text(
                                         text = doc.title,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF111111),
                                         modifier = Modifier.weight(1f)
                                     )
                                     IconButton(
@@ -454,6 +449,7 @@ fun TemplatesDocsScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.ContentCopy,
                                             contentDescription = "скопировать сниппет ${doc.title}",
+                                            tint = Color(0xFF71717A),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -461,7 +457,7 @@ fun TemplatesDocsScreen(
                                 Text(
                                     text = doc.summary,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color(0xFF6B7280)
                                 )
                                 if (doc.title.startsWith("Activity")) {
                                     Spacer(modifier = Modifier.height(8.dp))
@@ -500,8 +496,8 @@ fun TemplatesDocsScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(ext.codeGutter)
+                                        .clip(snippetShape)
+                                        .background(Color(0xFFF1F1F3))
                                         .padding(10.dp)
                                 ) {
                                     Text(
@@ -509,7 +505,7 @@ fun TemplatesDocsScreen(
                                         fontFamily = SfProFontFamily,
                                         fontSize = 11.5.sp,
                                         lineHeight = 17.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = Color(0xFF111111)
                                     )
                                 }
                             }
@@ -518,5 +514,11 @@ fun TemplatesDocsScreen(
                 }
             }
         }
+    }
+
+    if (showBackgroundDialog) {
+        BackgroundSettingsDialog(
+            onDismiss = { showBackgroundDialog = false }
+        )
     }
 }

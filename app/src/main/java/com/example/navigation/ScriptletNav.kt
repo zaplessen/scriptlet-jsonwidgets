@@ -1,30 +1,48 @@
 package com.example.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -37,6 +55,9 @@ import com.example.R
 import com.example.ui.screens.EditorScreen
 import com.example.ui.screens.ScriptsListScreen
 import com.example.ui.screens.TemplatesDocsScreen
+import com.example.ui.theme.DEFAULT_CORNER_SMOOTHING
+import com.example.ui.theme.SfProFontFamily
+import com.example.ui.theme.SmoothRoundedCornerShape
 import com.example.viewmodel.ScriptletViewModel
 import kotlinx.serialization.Serializable
 
@@ -62,10 +83,12 @@ fun ScriptletAppShell(
         currentDest?.hasRoute<TemplatesRoute>() == true ||
         currentDest == null
 
-    val useRail = widthSizeClass != WindowWidthSizeClass.Compact
+    val useRail = widthSizeClass == WindowWidthSizeClass.Expanded
 
     val scripts by viewModel.scripts.collectAsStateWithLifecycle()
     val pinnedWidgets by viewModel.pinnedWidgets.collectAsStateWithLifecycle()
+    val cardPreviews by viewModel.cardPreviews.collectAsStateWithLifecycle()
+    val loadingPreviewKeys by viewModel.loadingPreviewKeys.collectAsStateWithLifecycle()
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -74,83 +97,36 @@ fun ScriptletAppShell(
         navController.navigate(EditorRoute(scriptId = id))
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (isTopLevel && !useRail) {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ) {
-                    val onScripts = currentDest?.hasRoute<ScriptsRoute>() == true || currentDest == null
-                    val onTemplates = currentDest?.hasRoute<TemplatesRoute>() == true
+    val onTemplates = currentDest?.hasRoute<TemplatesRoute>() == true
+    val onScripts = !onTemplates
 
-                    NavigationBarItem(
-                        selected = onScripts,
-                        onClick = {
-                            navController.navigate(ScriptsRoute) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = if (onScripts) Icons.Rounded.Code else Icons.Outlined.Code,
-                                contentDescription = null
-                            )
-                        },
-                        label = { Text(stringResource(R.string.nav_scripts)) },
-                        modifier = Modifier.testTag("nav_scripts")
-                    )
-
-                    NavigationBarItem(
-                        selected = onTemplates,
-                        onClick = {
-                            navController.navigate(TemplatesRoute) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = if (onTemplates) Icons.Rounded.AutoAwesome else Icons.Outlined.AutoAwesome,
-                                contentDescription = null
-                            )
-                        },
-                        label = { Text(stringResource(R.string.nav_templates)) },
-                        modifier = Modifier.testTag("nav_templates")
-                    )
-                }
-            }
+    val navigateTab: (Any) -> Unit = { route ->
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
         }
-    ) { innerPadding ->
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-        ) {
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
             if (isTopLevel && useRail) {
                 NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = Color.White
                 ) {
-                    val onScripts = currentDest?.hasRoute<ScriptsRoute>() == true || currentDest == null
-                    val onTemplates = currentDest?.hasRoute<TemplatesRoute>() == true
-
                     NavigationRailItem(
                         selected = onScripts,
-                        onClick = {
-                            navController.navigate(ScriptsRoute) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { navigateTab(ScriptsRoute) },
                         icon = {
-                            Icon(
-                                imageVector = if (onScripts) Icons.Rounded.Code else Icons.Outlined.Code,
-                                contentDescription = null
+                            Image(
+                                painter = painterResource(R.drawable.ic_tab_widgets),
+                                contentDescription = stringResource(R.string.nav_scripts),
+                                colorFilter = ColorFilter.tint(Color(0xFF111111)),
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         label = { Text(stringResource(R.string.nav_scripts)) }
@@ -158,17 +134,13 @@ fun ScriptletAppShell(
 
                     NavigationRailItem(
                         selected = onTemplates,
-                        onClick = {
-                            navController.navigate(TemplatesRoute) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { navigateTab(TemplatesRoute) },
                         icon = {
-                            Icon(
-                                imageVector = if (onTemplates) Icons.Rounded.AutoAwesome else Icons.Outlined.AutoAwesome,
-                                contentDescription = null
+                            Image(
+                                painter = painterResource(R.drawable.ic_tab_templates),
+                                contentDescription = stringResource(R.string.nav_templates),
+                                colorFilter = ColorFilter.tint(Color(0xFF111111)),
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         label = { Text(stringResource(R.string.nav_templates)) }
@@ -185,6 +157,8 @@ fun ScriptletAppShell(
                     ScriptsListScreen(
                         scripts = scripts,
                         pinnedWidgets = pinnedWidgets,
+                        cardPreviews = cardPreviews,
+                        loadingPreviewKeys = loadingPreviewKeys,
                         onOpenScript = { id -> openEditor(id, false) },
                         onCreateNew = { openEditor(null, false) },
                         onCreateWithAi = { openEditor(null, true) },
@@ -199,6 +173,8 @@ fun ScriptletAppShell(
 
                 composable<TemplatesRoute> {
                     TemplatesDocsScreen(
+                        cardPreviews = cardPreviews,
+                        loadingPreviewKeys = loadingPreviewKeys,
                         onUseTemplate = { template ->
                             viewModel.createFromTemplate(template) { newId ->
                                 openEditor(newId, false)
@@ -236,6 +212,115 @@ fun ScriptletAppShell(
                     )
                 }
             }
+        }
+
+        AnimatedVisibility(
+            visible = isTopLevel && !useRail,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
+            exit = fadeOut(tween(150)) + slideOutVertically(tween(160)) { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 14.dp)
+        ) {
+            FloatingPillBottomNav(
+                onScripts = onScripts,
+                onTemplates = onTemplates,
+                onSelectScripts = { navigateTab(ScriptsRoute) },
+                onSelectTemplates = { navigateTab(TemplatesRoute) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingPillBottomNav(
+    onScripts: Boolean,
+    onTemplates: Boolean,
+    onSelectScripts: () -> Unit,
+    onSelectTemplates: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val outerShape = remember { SmoothRoundedCornerShape(32.dp, DEFAULT_CORNER_SMOOTHING) }
+
+    Surface(
+        shape = outerShape,
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFE5E5E5)),
+        shadowElevation = 6.dp,
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(5.dp)
+        ) {
+            FloatingPillTabItem(
+                label = stringResource(R.string.nav_scripts),
+                iconRes = R.drawable.ic_tab_widgets,
+                selected = onScripts,
+                onClick = onSelectScripts,
+                modifier = Modifier.testTag("nav_scripts")
+            )
+            FloatingPillTabItem(
+                label = stringResource(R.string.nav_templates),
+                iconRes = R.drawable.ic_tab_templates,
+                selected = onTemplates,
+                onClick = onSelectTemplates,
+                modifier = Modifier.testTag("nav_templates")
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingPillTabItem(
+    label: String,
+    iconRes: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tabShape = remember { SmoothRoundedCornerShape(27.dp, DEFAULT_CORNER_SMOOTHING) }
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) Color(0xFFE4E4E7) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "tabPillBg"
+    )
+
+    Surface(
+        shape = tabShape,
+        color = bgColor,
+        modifier = modifier
+            .widthIn(min = 100.dp)
+            .height(54.dp)
+            .clip(tabShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = label,
+                colorFilter = ColorFilter.tint(Color(0xFF111111)),
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = label,
+                fontFamily = SfProFontFamily,
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                color = Color(0xFF111111),
+                maxLines = 1
+            )
         }
     }
 }

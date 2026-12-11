@@ -15,7 +15,10 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.local.ScriptletDatabase
 import com.example.data.repository.ScriptRepository
 import com.example.engine.ScriptWidgetEngine
+import com.example.engine.SensorSnapshotReader
+import com.example.mcp.BackgroundHelper
 import com.example.mcp.ScriptletMcpRuntime
+import com.example.mcp.ScriptletMcpService
 import com.example.navigation.ScriptletAppShell
 import com.example.ui.theme.ScriptletTheme
 import com.example.viewmodel.ScriptletViewModel
@@ -26,6 +29,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         ScriptletMcpRuntime.ensureStarted(applicationContext)
+        SensorSnapshotReader.ensureContinuousTracking(applicationContext)
+        if (BackgroundHelper.isBackgroundEnabled(applicationContext)) {
+            ScriptletMcpService.startForegroundMcp(applicationContext)
+        }
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(

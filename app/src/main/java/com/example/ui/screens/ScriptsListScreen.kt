@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,57 +8,44 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,20 +56,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.PinnedWidget
 import com.example.data.model.WidgetScript
 import com.example.engine.WidgetGridSize
-import com.example.ui.components.parseHexColor
-import com.example.ui.theme.LocalScriptletColors
+import com.example.engine.WidgetSpec
+import com.example.ui.components.BackgroundSettingsDialog
+import com.example.ui.components.MinimalistAppHeader
+import com.example.ui.components.MinimalistShowcaseCard
+import com.example.ui.components.MinimalistVerticalScrollbar
+import com.example.ui.theme.DEFAULT_CORNER_SMOOTHING
 import com.example.ui.theme.SfProFontFamily
+import com.example.ui.theme.SmoothRoundedCornerShape
+import com.example.viewmodel.ScriptletViewModel
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,6 +84,8 @@ import kotlinx.coroutines.launch
 fun ScriptsListScreen(
     scripts: List<WidgetScript>,
     pinnedWidgets: List<PinnedWidget>,
+    cardPreviews: Map<String, WidgetSpec?>,
+    loadingPreviewKeys: Set<String> = emptySet(),
     onOpenScript: (Long) -> Unit,
     onCreateNew: () -> Unit,
     onCreateWithAi: () -> Unit,
@@ -98,260 +93,288 @@ fun ScriptsListScreen(
     onDeleteScript: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalScriptletColors.current
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf("все") }
     var scriptPendingDelete by remember { mutableStateOf<WidgetScript?>(null) }
+    var showBackgroundDialog by remember { mutableStateOf(false) }
+    var showCreateSheet by remember { mutableStateOf(false) }
 
     val pinnedCountByScript = remember(pinnedWidgets) {
         pinnedWidgets.groupingBy { it.scriptId }.eachCount()
     }
 
-    val categories = remember(scripts) {
-        listOf("все", "на экране") + scripts.map { it.category }.distinct().filter { it.isNotBlank() }
-    }
-
-    val filteredScripts = remember(scripts, searchQuery, selectedFilter, pinnedCountByScript) {
-        scripts.filter { script ->
-            val matchesQuery = searchQuery.isBlank() ||
-                script.name.contains(searchQuery, ignoreCase = true) ||
-                script.description.contains(searchQuery, ignoreCase = true) ||
-                script.code.contains(searchQuery, ignoreCase = true)
-
-            val matchesFilter = when (selectedFilter) {
-                "все" -> true
-                "на экране" -> (pinnedCountByScript[script.id] ?: 0) > 0
-                else -> script.category.equals(selectedFilter, ignoreCase = true)
-            }
-            matchesQuery && matchesFilter
-        }
-    }
-
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.ime),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "скриптлет",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "виджеты из твоего кода",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                actions = {
-                    OutlinedButton(
-                        onClick = onCreateWithAi,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .testTag("home_ai_button")
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .statusBarsPadding()
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            MinimalistAppHeader(
+                title = "скриптлет",
+                leadingAction = {
+                    IconButton(
+                        onClick = { showBackgroundDialog = true },
+                        modifier = Modifier.testTag("background_settings_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Hub,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "фоновая работа и разрешения",
+                            tint = Color(0xFF71717A),
+                            modifier = Modifier.size(21.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("margycode")
                     }
-                    OutlinedButton(
-                        onClick = {
-                            val clipText = clipboard.getText()?.text.orEmpty()
-                            if (clipText.isBlank()) {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("в буфере пусто, сначала скопируй код")
-                                }
-                            } else {
-                                onPasteCode(clipText)
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .padding(end = 10.dp)
-                            .testTag("paste_code_button")
+                },
+                trailingAction = {
+                    IconButton(
+                        onClick = { showCreateSheet = true },
+                        modifier = Modifier.testTag("new_script_fab")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.action_new_script),
+                            tint = Color(0xFF111111),
+                            modifier = Modifier.size(24.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("вставить")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onCreateNew,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.testTag("new_script_fab")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.action_new_script)
-                )
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-        ) {
-            // Search box
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(stringResource(R.string.search_scripts_hint)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "очистить поиск")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = ext.borderSubtle
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .testTag("search_scripts_input")
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Category filter chips
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(categories) { category ->
-                    FilterChip(
-                        selected = selectedFilter == category,
-                        onClick = { selectedFilter = category },
-                        label = { Text(category) }
-                    )
                 }
-            }
+            )
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (filteredScripts.isEmpty()) {
+            if (scripts.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(32.dp),
+                        .padding(horizontal = 32.dp)
+                        .padding(bottom = 96.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-                            modifier = Modifier.size(64.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Widgets,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Widgets,
+                            contentDescription = null,
+                            tint = Color(0xFF8E8E93),
+                            modifier = Modifier.size(34.dp)
+                        )
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = stringResource(R.string.empty_scripts_title),
-                            style = MaterialTheme.typography.titleLarge
+                            fontFamily = SfProFontFamily,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF111111)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = stringResource(R.string.empty_scripts_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontFamily = SfProFontFamily,
+                            fontSize = 13.5.sp,
+                            color = Color(0xFF8E8E93),
+                            textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(18.dp))
-                        Button(onClick = onCreateNew) {
-                            Icon(Icons.Rounded.Add, contentDescription = null)
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Button(
+                            onClick = onCreateNew,
+                            shape = SmoothRoundedCornerShape(16.dp, DEFAULT_CORNER_SMOOTHING),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF111111),
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(stringResource(R.string.action_new_script))
                         }
                     }
                 }
             } else {
-                LazyColumn(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 4.dp,
-                        bottom = 88.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    item(key = "stats_strip") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            StudioStatPill(
-                                label = "скриптов",
-                                value = scripts.size.toString(),
-                                modifier = Modifier.weight(1f)
-                            )
-                            StudioStatPill(
-                                label = "на экране",
-                                value = pinnedWidgets.size.toString(),
-                                modifier = Modifier.weight(1f)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .widthIn(max = 600.dp)
+                            .fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 6.dp,
+                            bottom = 120.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        items(scripts, key = { it.id }) { script ->
+                            val previewKey = ScriptletViewModel.scriptPreviewKey(script)
+                            val previewSpec = cardPreviews[previewKey]
+                            val gridSize = WidgetGridSize.parse(script.defaultSize)
+                            val pinnedCount = pinnedCountByScript[script.id] ?: 0
+                            var menuExpanded by remember { mutableStateOf(false) }
+
+                            val subtitle = buildString {
+                                if (script.description.isNotBlank()) {
+                                    append(script.description)
+                                }
+                                if (pinnedCount > 0) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append("на экране ($pinnedCount)")
+                                }
+                            }
+
+                            MinimalistShowcaseCard(
+                                title = script.name,
+                                description = subtitle,
+                                previewSpec = previewSpec,
+                                gridSize = gridSize,
+                                fallbackPreviewLabel = "предпросмотр\nвиджета",
+                                isPreviewLoading = previewSpec == null && previewKey in loadingPreviewKeys,
+                                onClick = { onOpenScript(script.id) },
+                                onLongClick = { scriptPendingDelete = script },
+                                modifier = Modifier.testTag("script_card_${script.id}"),
+                                topTrailingSlot = {
+                                    Box {
+                                        IconButton(
+                                            onClick = { menuExpanded = true },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MoreHoriz,
+                                                contentDescription = "действия для ${script.name}",
+                                                tint = Color(0xFFB4B4BA),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = menuExpanded,
+                                            onDismissRequest = { menuExpanded = false },
+                                            containerColor = Color.White
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("редактировать") },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    onOpenScript(script.id)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        "удалить",
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DeleteOutline,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.error
+                                                    )
+                                                },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    scriptPendingDelete = script
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             )
                         }
                     }
 
-                    items(filteredScripts, key = { it.id }) { script ->
-                        ScriptCard(
-                            script = script,
-                            pinnedCount = pinnedCountByScript[script.id] ?: 0,
-                            onClick = { onOpenScript(script.id) },
-                            onDeleteClick = { scriptPendingDelete = script }
-                        )
-                    }
+                    MinimalistVerticalScrollbar(
+                        listState = listState,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .padding(end = 6.dp, top = 10.dp, bottom = 108.dp)
+                    )
                 }
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 90.dp)
+        )
+    }
+
+    if (showCreateSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showCreateSheet = false },
+            sheetState = sheetState,
+            containerColor = Color.White,
+            shape = SmoothRoundedCornerShape(
+                topStart = 28.dp,
+                topEnd = 28.dp,
+                cornerSmoothing = DEFAULT_CORNER_SMOOTHING
+            )
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    text = "новый виджет",
+                    fontFamily = SfProFontFamily,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF111111),
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+
+                CreateActionRow(
+                    icon = Icons.Rounded.Code,
+                    title = "пустой скрипт",
+                    subtitle = "написать свой код виджета с нуля",
+                    onClick = {
+                        showCreateSheet = false
+                        onCreateNew()
+                    }
+                )
+
+                CreateActionRow(
+                    icon = Icons.Rounded.ContentPaste,
+                    title = "вставить из буфера",
+                    subtitle = "создать виджет из скопированного js-кода",
+                    testTag = "paste_code_button",
+                    onClick = {
+                        showCreateSheet = false
+                        val clipText = clipboard.getText()?.text.orEmpty()
+                        if (clipText.isBlank()) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("в буфере пусто, сначала скопируй код")
+                            }
+                        } else {
+                            onPasteCode(clipText)
+                        }
+                    }
+                )
+
+                CreateActionRow(
+                    icon = Icons.Rounded.Hub,
+                    title = "создать в margycode",
+                    subtitle = "сгенерировать код виджета по описанию",
+                    testTag = "home_ai_button",
+                    onClick = {
+                        showCreateSheet = false
+                        onCreateWithAi()
+                    }
+                )
             }
         }
     }
@@ -359,6 +382,8 @@ fun ScriptsListScreen(
     scriptPendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { scriptPendingDelete = null },
+            containerColor = Color.White,
+            shape = SmoothRoundedCornerShape(24.dp, DEFAULT_CORNER_SMOOTHING),
             title = { Text("удалить скрипт?") },
             text = {
                 Text("снести «${target.name}» и отвязать его от виджетов на экране?")
@@ -380,233 +405,58 @@ fun ScriptsListScreen(
             }
         )
     }
-}
 
-@Composable
-private fun StudioStatPill(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    val ext = LocalScriptletColors.current
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ext.borderSubtle)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
+    if (showBackgroundDialog) {
+        BackgroundSettingsDialog(
+            onDismiss = { showBackgroundDialog = false }
+        )
     }
 }
 
 @Composable
-private fun ScriptCard(
-    script: WidgetScript,
-    pinnedCount: Int,
+private fun CreateActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
     onClick: () -> Unit,
-    onDeleteClick: () -> Unit
+    testTag: String? = null
 ) {
-    val ext = LocalScriptletColors.current
-    val accent = parseHexColor(script.accentHex, MaterialTheme.colorScheme.primary)
-    val previewLine = remember(script.code) {
-        script.code
-            .lineSequence()
-            .map { it.trim() }
-            .firstOrNull { it.isNotBlank() && !it.startsWith("//") }
-            ?: "new ListWidget()"
-    }
-
-    Card(
+    val rowShape = remember { SmoothRoundedCornerShape(18.dp, DEFAULT_CORNER_SMOOTHING) }
+    Surface(
+        shape = rowShape,
+        color = Color(0xFFFAFAFA),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE5E5E5)),
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .clip(rowShape)
             .clickable(onClick = onClick)
-            .testTag("script_card_${script.id}"),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        border = BorderStroke(1.dp, ext.borderSubtle)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth()
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            // Left color accent bar
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .height(112.dp)
-                    .background(accent)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color(0xFF111111),
+                modifier = Modifier.size(20.dp)
             )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(14.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Code,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = script.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (pinnedCount > 0) {
-                        Surface(
-                            shape = CircleShape,
-                            color = ext.successContainer
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PushPin,
-                                    contentDescription = "закреплён",
-                                    tint = ext.success,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "$pinnedCount",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ext.success
-                                )
-                            }
-                        }
-                    }
-                    IconButton(
-                        onClick = onDeleteClick,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "удалить ${script.name}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                if (script.description.isNotBlank()) {
-                    Text(
-                        text = script.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-
-                // Code preview strip
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(ext.codeGutter)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = previewLine,
-                        fontFamily = SfProFontFamily,
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Text(
-                            text = script.category,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        val sizeText = WidgetGridSize.parse(script.defaultSize).displayLabel
-                        Text(
-                            text = sizeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    if (script.lastRunStatus == "error") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "сломалось",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    } else if (script.lastRunStatus == "success") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = ext.success,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "готово",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ext.success
-                            )
-                        }
-                    }
-                }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontFamily = SfProFontFamily,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFF111111)
+                )
+                Text(
+                    text = subtitle,
+                    fontFamily = SfProFontFamily,
+                    fontSize = 12.sp,
+                    color = Color(0xFF8E8E93)
+                )
             }
         }
     }

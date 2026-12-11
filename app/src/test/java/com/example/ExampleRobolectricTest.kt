@@ -256,6 +256,36 @@ class ExampleRobolectricTest {
         assertEquals("3x4|3x4|true", (widget.children[3] as WidgetNode.TextNode).text)
         assertEquals("true", (widget.children[4] as WidgetNode.TextNode).text)
     }
+
+    @Test
+    fun `all starter templates execute in previewMode and render non-empty bitmaps`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val engine = ScriptWidgetEngine(context)
+
+        for (tpl in StarterScripts.templates) {
+            val grid = com.example.engine.WidgetGridSize.parse(tpl.defaultSize)
+            val result = engine.execute(
+                code = tpl.code,
+                scriptId = 0L,
+                widgetFamily = grid.toCompatFamily(),
+                gridSize = grid,
+                runsInWidget = false,
+                previewMode = true
+            )
+            assertNull("Template ${tpl.id} returned error: ${result.error?.message}", result.error)
+            val spec = result.widget
+            assertNotNull("Template ${tpl.id} produced null widget", spec)
+            val rendered = com.example.widget.WidgetBitmapRenderer.renderPageWithHitRegions(
+                context = context,
+                spec = spec!!,
+                widthDp = grid.logicalWidthDp,
+                heightDp = grid.logicalHeightDp,
+                pageIndex = 0
+            )
+            assertTrue("Template ${tpl.id} bitmap width invalid", rendered.bitmap.width > 0)
+            assertTrue("Template ${tpl.id} bitmap height invalid", rendered.bitmap.height > 0)
+        }
+    }
 }
 
 

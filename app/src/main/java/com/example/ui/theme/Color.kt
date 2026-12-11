@@ -2,14 +2,14 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Light Studio Palette (Default)
-val StudioLightBg = Color(0xFFF6F7FB)
-val StudioLightSurface = Color(0xFFFFFFFF)
-val StudioLightSurfaceElevated = Color(0xFFEEF2F7)
-val StudioLightBorder = Color(0xFFE2E8F0)
+// Light Studio Palette (Minimalist White)
+val StudioLightBg = Color(0xFFFFFFFF)
+val StudioLightSurface = Color(0xFFFAFAFA)
+val StudioLightSurfaceElevated = Color(0xFFF2F2F4)
+val StudioLightBorder = Color(0xFFE5E5E5)
 
-val CyanPrimaryLight = Color(0xFF007AFF)
-val CyanContainerLight = Color(0xFFE0F0FF)
+val CyanPrimaryLight = Color(0xFF111111)
+val CyanContainerLight = Color(0xFFEDEDED)
 val EmeraldLight = Color(0xFF059669)
 val EmeraldContainerLight = Color(0xFFD1FAE5)
 val AmberLight = Color(0xFFD97706)
@@ -17,8 +17,8 @@ val AmberContainerLight = Color(0xFFFEF3C7)
 val RoseLight = Color(0xFFE11D48)
 val RoseContainerLight = Color(0xFFFFE4E6)
 
-val TextPrimaryLight = Color(0xFF0F172A)
-val TextSecondaryLight = Color(0xFF475569)
+val TextPrimaryLight = Color(0xFF111111)
+val TextSecondaryLight = Color(0xFF8E8E93)
 
 // Dark Studio Palette
 val ObsidianBg = Color(0xFF0B0F19)

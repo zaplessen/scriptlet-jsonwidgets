@@ -156,6 +156,55 @@ class ExampleUnitTest {
         }
         assertTrue(hasActivityTemplate)
     }
+
+    @Test
+    fun backgroundAndBatteryPermissions_areDeclaredInManifest() {
+        val manifestFile = java.io.File("app/src/main/AndroidManifest.xml")
+            .takeIf { it.exists() }
+            ?: java.io.File("src/main/AndroidManifest.xml")
+        assertTrue(manifestFile.exists())
+        val xml = manifestFile.readText(Charsets.UTF_8)
+        assertTrue(xml.contains("android.permission.FOREGROUND_SERVICE"))
+        assertTrue(xml.contains("android.permission.FOREGROUND_SERVICE_HEALTH"))
+        assertTrue(xml.contains("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"))
+        assertTrue(xml.contains("android.permission.RECEIVE_BOOT_COMPLETED"))
+        assertTrue(xml.contains("android:foregroundServiceType=\"dataSync|health\""))
+        assertTrue(xml.contains("android:name=\".mcp.BootReceiver\""))
+        assertTrue(xml.contains("android.intent.action.BOOT_COMPLETED"))
+    }
+
+    @Test
+    fun smoothCornerShape_buildsValidOutlineWith77PercentSmoothing() {
+        assertEquals(0.77f, com.example.ui.theme.DEFAULT_CORNER_SMOOTHING, 0.0001f)
+        val shape = com.example.ui.theme.SmoothRoundedCornerShape(
+            cornerRadius = androidx.compose.ui.unit.Dp(28f),
+            cornerSmoothing = 0.77f
+        )
+        assertEquals(0.77f, shape.cornerSmoothing, 0.0001f)
+        val geom = com.example.ui.theme.computeCornerGeometry(
+            rawRadius = 28f,
+            smoothing = 0.77f,
+            maxSide = 120f
+        )
+        assertEquals(28f * 1.77f, geom.p, 0.01f)
+        assertTrue(geom.c1 > geom.c2 && geom.c2 > geom.ax)
+        assertEquals(90f * (1f - 0.77f), geom.alphaDeg, 0.05f)
+    }
+
+    @Test
+    fun starterTemplates_preprocessAndPreviewKeys_areValid() {
+        val templateKeys = com.example.data.StarterScripts.templates.map { tpl ->
+            val preprocessed = com.example.engine.ScriptWidgetEngine.preprocessScriptableCode(tpl.code)
+            assertTrue("Template ${tpl.id} must call Script.setWidget", preprocessed.contains("Script.setWidget("))
+            com.example.viewmodel.ScriptletViewModel.templatePreviewKey(tpl.id)
+        }
+        assertEquals(templateKeys.size, templateKeys.toSet().size)
+
+        val starterKeys = com.example.data.StarterScripts.initialStarterEntities().mapIndexed { idx, entity ->
+            com.example.viewmodel.ScriptletViewModel.scriptPreviewKey(entity.copy(id = (idx + 1).toLong()))
+        }
+        assertEquals(starterKeys.size, starterKeys.toSet().size)
+    }
 }
 
 

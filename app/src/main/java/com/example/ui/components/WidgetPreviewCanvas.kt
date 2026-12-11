@@ -59,7 +59,9 @@ import com.example.engine.WidgetGridSize
 import com.example.engine.WidgetNode
 import com.example.engine.WidgetOverflowMode
 import com.example.engine.WidgetSpec
+import com.example.ui.theme.DEFAULT_CORNER_SMOOTHING
 import com.example.ui.theme.SfProFontFamily
+import com.example.ui.theme.SmoothRoundedCornerShape
 import com.example.widget.WidgetBitmapRenderer
 import kotlinx.coroutines.launch
 import kotlin.math.min
@@ -78,12 +80,15 @@ fun WidgetPreviewStage(
 ) {
     val stageBg = if (lightWallpaper) Color(0xFFE9EEF5) else Color(0xFF111827)
 
+    val stageShape = remember { SmoothRoundedCornerShape(22.dp, DEFAULT_CORNER_SMOOTHING) }
+    val cardPreviewShape = remember { SmoothRoundedCornerShape(24.dp, DEFAULT_CORNER_SMOOTHING) }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(stageShape)
             .background(stageBg)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, stageShape)
             .padding(14.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -118,10 +123,10 @@ fun WidgetPreviewStage(
                 .width(displayW)
                 .height(displayH)
                 .animateContentSize()
-                .shadow(12.dp, RoundedCornerShape(24.dp), clip = false)
-                .clip(RoundedCornerShape(24.dp))
+                .shadow(12.dp, cardPreviewShape, clip = false)
+                .clip(cardPreviewShape)
                 .background(Color.White)
-                .border(1.dp, Color(0x1A0F172A), RoundedCornerShape(24.dp)),
+                .border(1.dp, Color(0x1A0F172A), cardPreviewShape),
             contentAlignment = Alignment.Center
         ) {
             when {
@@ -223,6 +228,7 @@ fun RenderedWidgetContent(
     widthDp: Float = 340f,
     heightDp: Float = 192f,
     overflowOverride: WidgetOverflowMode? = null,
+    interactive: Boolean = true,
     onTriggerAction: (String) -> Unit = {},
     onRefreshRequested: () -> Unit = {}
 ) {
@@ -268,7 +274,7 @@ fun RenderedWidgetContent(
         }
     }
 
-    val rootTapModifier = if (!spec.url.isNullOrBlank()) {
+    val rootTapModifier = if (interactive && !spec.url.isNullOrBlank()) {
         Modifier.clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null
@@ -277,7 +283,7 @@ fun RenderedWidgetContent(
         Modifier
     }
 
-    if (layoutInfo.effectiveOverflow == WidgetOverflowMode.SCROLL) {
+    if (interactive && layoutInfo.effectiveOverflow == WidgetOverflowMode.SCROLL) {
         PreviewScrollableWidget(
             spec = spec,
             solidHex = solidHex,
@@ -290,7 +296,7 @@ fun RenderedWidgetContent(
     }
 
     val pageCount = layoutInfo.pages.size.coerceAtLeast(1)
-    if (pageCount > 1) {
+    if (interactive && pageCount > 1) {
         val pagerState = rememberPagerState(pageCount = { pageCount })
         LaunchedEffect(pageCount) {
             if (pagerState.currentPage >= pageCount) {
@@ -319,6 +325,7 @@ fun RenderedWidgetContent(
                 logicalHeightDp = heightDp,
                 pageIndex = pageIndex,
                 overflowOverride = overflowOverride,
+                interactive = true,
                 onHitRegionClick = { url, actionId ->
                     handleTap(url, actionId, selectPageDeltaOrTarget)
                 },
@@ -332,6 +339,7 @@ fun RenderedWidgetContent(
             logicalHeightDp = heightDp,
             pageIndex = 0,
             overflowOverride = overflowOverride,
+            interactive = interactive,
             onHitRegionClick = { url, actionId ->
                 handleTap(url, actionId, null)
             },
@@ -349,6 +357,7 @@ private fun BitmapPageSurface(
     logicalHeightDp: Float,
     pageIndex: Int,
     overflowOverride: WidgetOverflowMode?,
+    interactive: Boolean = true,
     onHitRegionClick: (String?, String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -376,36 +385,38 @@ private fun BitmapPageSurface(
             modifier = Modifier.fillMaxSize()
         )
 
-        rendered.hitRegions.forEach { region ->
-            val tagModifier = when (region.actionId) {
-                WidgetBitmapRenderer.ACTION_PAGE_PREV -> Modifier.testTag("widget_preview_prev_page")
-                WidgetBitmapRenderer.ACTION_PAGE_NEXT -> Modifier.testTag("widget_preview_next_page")
-                else -> if (region.actionId?.startsWith(WidgetBitmapRenderer.ACTION_PAGE_GOTO_PREFIX) == true) {
-                    val idx = region.actionId.removePrefix(WidgetBitmapRenderer.ACTION_PAGE_GOTO_PREFIX)
-                    Modifier.testTag("widget_preview_page_$idx")
-                } else {
-                    Modifier
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .offset(
-                        x = (region.leftDp * scaleX).dp,
-                        y = (region.topDp * scaleY).dp
-                    )
-                    .size(
-                        width = (region.widthDp * scaleX).coerceAtLeast(8f).dp,
-                        height = (region.heightDp * scaleY).coerceAtLeast(8f).dp
-                    )
-                    .then(tagModifier)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        onHitRegionClick(region.url, region.actionId)
+        if (interactive) {
+            rendered.hitRegions.forEach { region ->
+                val tagModifier = when (region.actionId) {
+                    WidgetBitmapRenderer.ACTION_PAGE_PREV -> Modifier.testTag("widget_preview_prev_page")
+                    WidgetBitmapRenderer.ACTION_PAGE_NEXT -> Modifier.testTag("widget_preview_next_page")
+                    else -> if (region.actionId?.startsWith(WidgetBitmapRenderer.ACTION_PAGE_GOTO_PREFIX) == true) {
+                        val idx = region.actionId.removePrefix(WidgetBitmapRenderer.ACTION_PAGE_GOTO_PREFIX)
+                        Modifier.testTag("widget_preview_page_$idx")
+                    } else {
+                        Modifier
                     }
-            )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .offset(
+                            x = (region.leftDp * scaleX).dp,
+                            y = (region.topDp * scaleY).dp
+                        )
+                        .size(
+                            width = (region.widthDp * scaleX).coerceAtLeast(8f).dp,
+                            height = (region.heightDp * scaleY).coerceAtLeast(8f).dp
+                        )
+                        .then(tagModifier)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            onHitRegionClick(region.url, region.actionId)
+                        }
+                )
+            }
         }
     }
 }

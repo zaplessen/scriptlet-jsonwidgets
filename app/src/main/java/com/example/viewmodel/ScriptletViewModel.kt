@@ -16,6 +16,7 @@ import com.example.ai.AttachmentParser
 import com.example.mcp.McpEditorSnapshot
 import com.example.mcp.ScriptletMcpBridge
 import com.example.data.ScriptTemplate
+import com.example.data.StarterScripts
 import com.example.data.model.PinnedWidget
 import com.example.data.model.WidgetScript
 import com.example.data.repository.ScriptRepository
@@ -26,10 +27,12 @@ import com.example.engine.WidgetFamily
 import com.example.engine.WidgetGridSize
 import com.example.engine.WidgetLayoutPrefs
 import com.example.engine.WidgetOverflowMode
+import com.example.engine.WidgetSpec
 import com.example.widget.ScriptletGlanceWidget
 import com.example.widget.ScriptletWidgetReceiver
 import com.example.widget.WidgetPinReceiver
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +40,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "ScriptletViewModel"
 
@@ -86,9 +92,42 @@ class ScriptletViewModel(
     private val _editorState = MutableStateFlow(EditorUiState())
     val editorState: StateFlow<EditorUiState> = _editorState.asStateFlow()
 
+    private val _cardPreviews = MutableStateFlow<Map<String, WidgetSpec?>>(emptyMap())
+    val cardPreviews: StateFlow<Map<String, WidgetSpec?>> = _cardPreviews.asStateFlow()
+
+    private val _loadingPreviewKeys = MutableStateFlow<Set<String>>(emptySet())
+    val loadingPreviewKeys: StateFlow<Set<String>> = _loadingPreviewKeys.asStateFlow()
+
+    private val requestedPreviewKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val previewSemaphore = Semaphore(2)
+
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
+        }
+        viewModelScope.launch {
+            repository.allScripts.collect { list ->
+                list.forEach { script ->
+                    val key = scriptPreviewKey(script)
+                    enqueueCardPreview(
+                        key = key,
+                        code = script.code,
+                        scriptId = script.id,
+                        defaultSize = script.defaultSize
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            StarterScripts.templates.forEach { tpl ->
+                val key = templatePreviewKey(tpl.id)
+                enqueueCardPreview(
+                    key = key,
+                    code = tpl.code,
+                    scriptId = 0L,
+                    defaultSize = tpl.defaultSize
+                )
+            }
         }
         viewModelScope.launch {
             ScriptletMcpBridge.editorUpdates.collect { update ->
@@ -111,6 +150,62 @@ class ScriptletViewModel(
                 runCurrentScript()
             }
         }
+    }
+
+    private fun enqueueCardPreview(
+        key: String,
+        code: String,
+        scriptId: Long,
+        defaultSize: String
+    ) {
+        if (code.isBlank() || _cardPreviews.value[key] != null) return
+        if (!requestedPreviewKeys.add(key)) return
+
+        viewModelScope.launch(Dispatchers.Default) {
+            _loadingPreviewKeys.update { it + key }
+            var completedSpec: WidgetSpec? = null
+            try {
+                completedSpec = previewSemaphore.withPermit {
+                    val grid = WidgetGridSize.parse(defaultSize)
+                    val res = withTimeoutOrNull(12_000L) {
+                        engine.execute(
+                            code = code,
+                            scriptId = scriptId,
+                            widgetFamily = grid.toCompatFamily(),
+                            gridSize = grid,
+                            runsInWidget = false,
+                            previewMode = true
+                        )
+                    }
+                    if (res?.error != null) {
+                        Log.w(TAG, "Preview error for $key: ${res.error.message}")
+                    }
+                    res?.widget
+                }
+                if (completedSpec != null) {
+                    _cardPreviews.update { it + (key to completedSpec) }
+                }
+            } catch (e: CancellationException) {
+                requestedPreviewKeys.remove(key)
+                throw e
+            } catch (t: Throwable) {
+                Log.w(TAG, "Preview generation failed for $key", t)
+                requestedPreviewKeys.remove(key)
+            } finally {
+                if (completedSpec == null) {
+                    requestedPreviewKeys.remove(key)
+                }
+                _loadingPreviewKeys.update { it - key }
+            }
+        }
+    }
+
+    companion object {
+        fun scriptPreviewKey(script: WidgetScript): String =
+            "s_${script.id}_${script.defaultSize}_${script.code.hashCode()}"
+
+        fun templatePreviewKey(templateId: String): String =
+            "t_$templateId"
     }
 
     private fun syncMcpSnapshot() {
@@ -364,6 +459,11 @@ class ScriptletViewModel(
                 )
             }
 
+            if (result.widget != null && persistedId > 0L) {
+                val previewKey = "s_${persistedId}_${snapshot.selectedGridSize.storageKey}_${snapshot.code.hashCode()}"
+                _cardPreviews.update { it + (previewKey to result.widget) }
+            }
+
             _editorState.update {
                 it.copy(
                     scriptId = persistedId,
@@ -435,6 +535,10 @@ class ScriptletViewModel(
                 runsInWidget = false,
                 widgetParameter = snapshot.widgetParameter
             )
+            if (result.widget != null && snapshot.scriptId > 0L) {
+                val previewKey = "s_${snapshot.scriptId}_${snapshot.selectedGridSize.storageKey}_${snapshot.code.hashCode()}"
+                _cardPreviews.update { it + (previewKey to result.widget) }
+            }
             _editorState.update { it.copy(executionResult = result) }
         }
     }

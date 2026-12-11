@@ -3,8 +3,8 @@
     <string name="widget_label">виджет скриптлета</string>
     <string name="widget_description">виджет из твоего кода.</string>
     <string name="widget_config_title">настройка виджета</string>
-    <string name="nav_scripts">скрипты</string>
-    <string name="nav_templates">шаблоны и апи</string>
+    <string name="nav_scripts">виджеты</string>
+    <string name="nav_templates">шаблоны</string>
     <string name="action_new_script">новый скрипт</string>
     <string name="action_paste_script">вставить код</string>
     <string name="action_run">пуск</string>
