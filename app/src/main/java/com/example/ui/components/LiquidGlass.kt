@@ -18,7 +18,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -115,9 +114,9 @@ fun rememberLiquidGlassLightAngle(): Float {
                     if (v.size < 2) return
                     val gx = v[0].coerceIn(-10f, 10f)
                     val gy = v[1].coerceIn(-10f, 10f)
-                    val computed = (-0.78f + atan2(-gx, gy.coerceAtLeast(1.5f)) * 0.45f)
+                    val computed = (-0.78f + atan2(-gx, gy.coerceAtLeast(1.5f)) * 0.55f)
                         .coerceIn(-2.2f, 0.6f)
-                    if (abs(computed - targetAngle) > 0.035f) {
+                    if (abs(computed - targetAngle) > 0.03f) {
                         targetAngle = computed
                     }
                 }
@@ -149,6 +148,10 @@ fun Modifier.liquidGlassBackdropSource(state: LiquidGlassBackdropState): Modifie
         state.rootOffset = coords.positionInRoot()
     }
     .drawWithContent {
+        // Re-record whenever scroll/content updates, even across NavHost AnimatedContent layers
+        val tick = state.scrollSignal
+        @Suppress("UNUSED_EXPRESSION")
+        tick
         state.graphicsLayer.record {
             this@drawWithContent.drawContent()
         }
@@ -156,15 +159,15 @@ fun Modifier.liquidGlassBackdropSource(state: LiquidGlassBackdropState): Modifie
     }
 
 data class LiquidGlassStyle(
-    val blurRadius: Dp = 18.dp,
+    val blurRadius: Dp = 17.dp,
     val cornerRadius: Dp = 28.dp,
-    val bezelWidth: Dp = 15.dp,
-    val refractionStrength: Dp = 18.dp,
+    val bezelWidth: Dp = 17.dp,
+    val refractionStrength: Dp = 12.dp,
     val chromaticDispersion: Dp = 3.2.dp,
-    val tintColor: Color = Color(0xFFF6F7FA),
-    val tintAlpha: Float = 0.42f,
+    val tintColor: Color = Color(0xFFF5F7FB),
+    val tintAlpha: Float = 0.72f,
     val fallbackBackgroundColor: Color = Color.White,
-    val elevation: Dp = 10.dp
+    val elevation: Dp = 14.dp
 )
 
 @Composable
@@ -227,23 +230,25 @@ fun LiquidGlassSurface(
     val lightX = cos(lightAngle)
     val lightY = sin(lightAngle)
 
-    val rimGradient = remember(lightX, lightY, pressBoost) {
-        val rimHighlight = Color.White.copy(alpha = (0.86f + 0.10f * pressBoost).coerceAtMost(0.96f))
-        val rimMid = Color.White.copy(alpha = 0.24f)
-        val rimOpposite = Color(0xFFD5D8E2).copy(alpha = 0.62f)
+    // Dual-arc glass edge specular rim: bright Fresnel catchlights contrasting against subtle cool glass edge
+    val outerRimGradient = remember(lightX, lightY, pressBoost) {
+        val brightArc = Color.White.copy(alpha = (0.98f + 0.02f * pressBoost).coerceAtMost(1f))
+        val glassEdgeMid = Color(0xFF94A3B8).copy(alpha = 0.42f)
+        val bounceArc = Color.White.copy(alpha = 0.90f)
         Brush.linearGradient(
-            colors = listOf(rimHighlight, rimMid, rimOpposite),
-            start = if (lightX < 0f) Offset(0f, 0f) else Offset(400f, 0f),
-            end = if (lightY < 0f) Offset(400f, 400f) else Offset(0f, 400f)
+            colors = listOf(brightArc, glassEdgeMid, bounceArc),
+            start = if (lightX < 0f) Offset(0f, 0f) else Offset(420f, 0f),
+            end = if (lightY < 0f) Offset(420f, 220f) else Offset(0f, 220f)
         )
     }
 
-    val surfaceSheenBrush = remember(pressBoost) {
+    // Subtle upper lens reflection + bottom optical thickness bounce
+    val lensGlossBrush = remember(pressBoost) {
         Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.34f + 0.10f * pressBoost),
-                Color.White.copy(alpha = 0.06f),
-                Color(0xFFE9ECF2).copy(alpha = 0.14f)
+                Color.White.copy(alpha = 0.42f + 0.12f * pressBoost),
+                Color.Transparent,
+                Color(0xFFCBD5E1).copy(alpha = 0.24f)
             )
         )
     }
@@ -253,8 +258,8 @@ fun LiquidGlassSurface(
             .shadow(
                 elevation = style.elevation,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.14f),
-                spotColor = Color.Black.copy(alpha = 0.16f),
+                ambientColor = Color(0xFF0F172A).copy(alpha = 0.18f),
+                spotColor = Color(0xFF0F172A).copy(alpha = 0.22f),
                 clip = false
             )
             .clip(shape)
@@ -263,24 +268,18 @@ fun LiquidGlassSurface(
                 surfaceSize = coords.size
             }
     ) {
-        // Real refracted & blurred backdrop sampling layer
         if (backdropState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Canvas(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .graphicsLayer {
                         clip = true
                         this.shape = shape
                         if (renderEffect != null) {
                             this.renderEffect = renderEffect
-                        } else {
-                            // Subtle optical magnification when effect isn't active yet
-                            scaleX = 1.03f
-                            scaleY = 1.03f
                         }
                     }
             ) {
-                // Subscribe to backdrop scroll invalidations in the draw pass only
                 val scrollTick = backdropState.scrollSignal
                 @Suppress("UNUSED_EXPRESSION")
                 scrollTick
@@ -297,27 +296,28 @@ fun LiquidGlassSurface(
                 }
             }
         } else {
-            // Clean frosted translucent fallback for API < 31
+            // Optical crystal glass gradient fallback for API < 31
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.90f),
-                                style.tintColor.copy(alpha = 0.84f)
+                                Color(0xFFF8FAFC).copy(alpha = 0.96f),
+                                Color(0xFFE9EEF5).copy(alpha = 0.91f),
+                                Color(0xFFF8FAFC).copy(alpha = 0.96f)
                             )
                         )
                     )
             )
         }
 
-        // Specular sheen + outer Fresnel bezel border
+        // Specular gloss + dual-arc Fresnel glass outline
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(surfaceSheenBrush)
-                .border(width = 1.15.dp, brush = rimGradient, shape = shape)
+                .matchParentSize()
+                .background(lensGlossBrush)
+                .border(width = 1.15.dp, brush = outerRimGradient, shape = shape)
         )
 
         content()
@@ -337,7 +337,7 @@ private fun buildLiquidGlassRenderEffect(
     tintColor: Color,
     tintAlpha: Float
 ): androidx.compose.ui.graphics.RenderEffect? {
-    if (widthPx < 2f || heightPx < 2f) return null
+    if (widthPx < 4f || heightPx < 4f) return null
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
 
     val safeBlur = blurPx.coerceAtLeast(1f)
@@ -420,7 +420,8 @@ private const val LIQUID_GLASS_AGSL = """
 
     half4 main(float2 fragCoord) {
         float2 halfSize = max(uSize * 0.5, float2(1.0));
-        float maxR = max(min(halfSize.x, halfSize.y) - 0.5, 1.0);
+        float minHalf = min(halfSize.x, halfSize.y);
+        float maxR = max(minHalf - 0.5, 1.0);
         float r = clamp(uRadius, 1.0, maxR);
         float2 p = fragCoord - halfSize;
 
@@ -433,19 +434,24 @@ private const val LIQUID_GLASS_AGSL = """
         float gLen = max(length(grad), 0.0001);
         float2 normal = grad / gLen;
 
+        // Distance inward from squircle boundary
         float insideDist = max(-sd, 0.0);
-        float bezelWidth = max(uBezel, 4.0);
+        float bezelWidth = clamp(uBezel, 6.0, minHalf * 0.85);
         float t = clamp(insideDist / bezelWidth, 0.0, 1.0);
 
-        // Curved lens meniscus profile: strong bending at the bezel, subtle magnification at center
-        float edgeCurve = 1.0 - t;
-        float rimBend = edgeCurve * edgeCurve * (1.0 + uPressBoost * 0.45);
-        float2 centerNorm = p / max(halfSize, float2(1.0));
-        float2 refractOffset = -normal * (uRefraction * rimBend)
-            - centerNorm * (uRefraction * 0.16 * (1.0 + uPressBoost * 0.35));
+        // Smooth curved glass meniscus bounded so rays bend tightly around rim without crossing pill center
+        float edgeFactor = 1.0 - t;
+        float meniscus = edgeFactor * edgeFactor * (2.2 - 1.2 * edgeFactor);
+        float gain = 1.0 + uPressBoost * 0.45;
+        float maxSafeRefract = min(uRefraction, bezelWidth * 0.78);
 
-        // Chromatic RGB dispersion along the curved glass rim
-        float disp = uDispersion * rimBend;
+        // Strong perimeter lens bending + gentle convex magnification across center dome
+        float2 centerNorm = p / max(halfSize, float2(1.0));
+        float2 refractOffset = -normal * (maxSafeRefract * meniscus * gain)
+            - centerNorm * (maxSafeRefract * 0.22 * gain);
+
+        // Chromatic RGB prism dispersion along the curved meniscus
+        float disp = uDispersion * meniscus * gain;
         float2 minC = float2(0.5);
         float2 maxC = max(uSize - 0.5, minC);
         float2 coordR = clamp(fragCoord + refractOffset + normal * disp, minC, maxC);
@@ -457,32 +463,35 @@ private const val LIQUID_GLASS_AGSL = """
         half4 sB = contents.eval(coordB);
         half3 refracted = half3(sR.r, sG.g, sB.b);
 
-        // Boost vibrancy slightly so refracted widget previews shimmer through the glass
+        // Boost underlying color saturation inside the glass dome
         half luma = dot(refracted, half3(0.299, 0.587, 0.114));
-        refracted = clamp(mix(half3(luma), refracted, half(1.26)), half3(0.0), half3(1.0));
+        refracted = clamp(mix(half3(luma), refracted, half(1.36)), half3(0.0), half3(1.0));
 
-        // Translucent liquid glass body tint
+        // Frosted center tint + deeper cool glass edge absorption along curved rim
+        half edgeCoolTint = half(meniscus * 0.16);
         half3 tinted = mix(refracted, half3(uTint.rgb), half(uTint.a));
+        tinted = mix(tinted, half3(0.90, 0.93, 0.97), edgeCoolTint);
 
-        // Fresnel rim catchlights & opposing bounce light
+        // Real 3D glass rim: luma-adaptive internal refraction groove + directional Fresnel specular arcs
         float2 lightDir = float2(cos(uLightAngle), sin(uLightAngle));
-        float fresnel = pow(max(1.0 - t, 0.0001), 2.3);
         float specAlign = max(dot(normal, lightDir), 0.0);
         float backSpec = max(dot(normal, -lightDir), 0.0);
-        float rimHighlight = fresnel * (
-            0.28 +
-            0.52 * pow(max(specAlign, 0.0001), 2.0) +
-            0.20 * pow(max(backSpec, 0.0001), 3.0)
+        float rimBand = pow(max(1.0 - t, 0.0001), 2.5);
+
+        // Inner bevel thickness ring stays crisp even over pure white pages
+        float lightSurfaceBoost = mix(0.055, 0.11, float(luma));
+        float innerBevelShadow = smoothstep(0.03, 0.24, t) * (1.0 - smoothstep(0.24, 0.78, t)) * lightSurfaceBoost;
+
+        float rimHighlight = rimBand * (
+            0.14 +
+            0.56 * pow(max(specAlign, 0.0001), 2.0) +
+            0.32 * pow(max(backSpec, 0.0001), 2.6)
         );
 
-        // Subtle inner edge depth hairline
-        float innerShadow = smoothstep(2.6, 0.0, insideDist) * 0.065;
+        float diagCoord = dot(centerNorm, lightDir);
+        float sheen = smoothstep(-0.3, 0.95, diagCoord) * (0.035 + 0.06 * uPressBoost);
 
-        // Top-down diagonal caustic sheen
-        float diagCoord = dot(p / max(length(halfSize), 1.0), lightDir);
-        float sheen = smoothstep(-0.55, 0.85, diagCoord) * (0.045 + 0.065 * uPressBoost);
-
-        half3 finalRgb = tinted - half3(innerShadow) + half3(rimHighlight + sheen);
+        half3 finalRgb = tinted - half3(innerBevelShadow) + half3(rimHighlight + sheen);
         return half4(clamp(finalRgb, half3(0.0), half3(1.0)), half(1.0));
     }
 """

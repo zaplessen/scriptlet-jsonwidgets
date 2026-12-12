@@ -52,25 +52,25 @@ fun MinimalistAppHeader(
     trailingAction: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val actionCapsuleShape = remember { SmoothRoundedCornerShape(21.dp, DEFAULT_CORNER_SMOOTHING) }
+    val actionCapsuleShape = remember { SmoothRoundedCornerShape(24.dp, DEFAULT_CORNER_SMOOTHING) }
     val titlePillShape = remember { SmoothRoundedCornerShape(22.dp, DEFAULT_CORNER_SMOOTHING) }
     val glassStyle = remember {
         LiquidGlassStyle(
             blurRadius = 16.dp,
-            cornerRadius = 21.dp,
-            bezelWidth = 12.dp,
-            refractionStrength = 14.dp,
-            chromaticDispersion = 2.4.dp,
-            tintColor = Color(0xFFF7F8FB),
-            tintAlpha = 0.48f,
-            elevation = 6.dp
+            cornerRadius = 24.dp,
+            bezelWidth = 14.dp,
+            refractionStrength = 10.dp,
+            chromaticDispersion = 3.dp,
+            tintColor = Color(0xFFF5F7FB),
+            tintAlpha = 0.72f,
+            elevation = 10.dp
         )
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         if (leadingAction != null) {
             LiquidGlassSurface(
@@ -79,7 +79,7 @@ fun MinimalistAppHeader(
                 style = glassStyle,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .size(44.dp)
+                    .size(48.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     leadingAction()
@@ -92,8 +92,8 @@ fun MinimalistAppHeader(
             backdropState = headerBackdrop,
             style = glassStyle.copy(
                 cornerRadius = 22.dp,
-                tintAlpha = 0.52f,
-                elevation = 5.dp
+                tintAlpha = 0.75f,
+                elevation = 7.dp
             ),
             modifier = Modifier.align(Alignment.Center)
         ) {
@@ -116,7 +116,7 @@ fun MinimalistAppHeader(
                 style = glassStyle,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .size(44.dp)
+                    .size(48.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     trailingAction()

@@ -2,6 +2,7 @@ package com.example.navigation
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -23,19 +24,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -118,6 +123,14 @@ fun ScriptletAppShell(
     }
 
     val shellBackdropState = rememberLiquidGlassBackdropState()
+
+    LaunchedEffect(onTemplates, shellBackdropState) {
+        repeat(16) {
+            withFrameNanos {
+                shellBackdropState.notifyScrolled()
+            }
+        }
+    }
 
     ProvideLiquidGlassEnvironment(backdropState = shellBackdropState) {
         Box(
@@ -257,6 +270,7 @@ private fun FloatingPillBottomNav(
     modifier: Modifier = Modifier
 ) {
     val outerShape = remember { SmoothRoundedCornerShape(32.dp, DEFAULT_CORNER_SMOOTHING) }
+    val lensShape = remember { SmoothRoundedCornerShape(27.dp, DEFAULT_CORNER_SMOOTHING) }
     val interactionScripts = remember { MutableInteractionSource() }
     val interactionTemplates = remember { MutableInteractionSource() }
     val scriptsPressed by interactionScripts.collectIsPressedAsState()
@@ -264,7 +278,7 @@ private fun FloatingPillBottomNav(
     val anyPressed = scriptsPressed || templatesPressed
 
     val barScale by animateFloatAsState(
-        targetValue = if (anyPressed) 1.015f else 1f,
+        targetValue = if (anyPressed) 1.022f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -272,45 +286,96 @@ private fun FloatingPillBottomNav(
         label = "liquidNavScale"
     )
 
+    val tabWidth = 104.dp
+    val tabGap = 4.dp
+    val lensOffsetX by animateDpAsState(
+        targetValue = if (onTemplates) tabWidth + tabGap else 0.dp,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "liquidLensSlide"
+    )
+
+    val activeLensFill = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFECEFF5).copy(alpha = 0.92f),
+                Color(0xFFE1E6F0).copy(alpha = 0.88f),
+                Color(0xFFD6DCE8).copy(alpha = 0.94f)
+            )
+        )
+    }
+    val activeLensRim = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.98f),
+                Color(0xFF94A3B8).copy(alpha = 0.48f),
+                Color.White.copy(alpha = 0.94f)
+            )
+        )
+    }
+
     LiquidGlassSurface(
         shape = outerShape,
         pressed = anyPressed,
         style = LiquidGlassStyle(
-            blurRadius = 20.dp,
+            blurRadius = 18.dp,
             cornerRadius = 32.dp,
-            bezelWidth = 16.dp,
-            refractionStrength = 20.dp,
+            bezelWidth = 17.dp,
+            refractionStrength = 13.dp,
             chromaticDispersion = 3.5.dp,
-            tintColor = Color(0xFFF7F8FB),
-            tintAlpha = 0.42f,
-            elevation = 12.dp
+            tintColor = Color(0xFFF5F7FB),
+            tintAlpha = 0.75f,
+            elevation = 16.dp
         ),
         modifier = modifier.graphicsLayer {
             scaleX = barScale
             scaleY = barScale
         }
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(5.dp)
-        ) {
-            FloatingPillTabItem(
-                label = stringResource(R.string.nav_scripts),
-                iconRes = R.drawable.ic_tab_widgets,
-                selected = onScripts,
-                interactionSource = interactionScripts,
-                onClick = onSelectScripts,
-                modifier = Modifier.testTag("nav_scripts")
+        Box(modifier = Modifier.padding(5.dp)) {
+            // Sliding translucent Liquid Glass lens highlighting the active tab
+            Box(
+                modifier = Modifier
+                    .offset(x = lensOffsetX)
+                    .width(tabWidth)
+                    .height(54.dp)
+                    .shadow(
+                        elevation = 3.dp,
+                        shape = lensShape,
+                        ambientColor = Color.Black.copy(alpha = 0.08f),
+                        spotColor = Color.Black.copy(alpha = 0.10f),
+                        clip = false
+                    )
+                    .clip(lensShape)
+                    .background(activeLensFill, lensShape)
+                    .border(1.dp, activeLensRim, lensShape)
             )
-            FloatingPillTabItem(
-                label = stringResource(R.string.nav_templates),
-                iconRes = R.drawable.ic_tab_templates,
-                selected = onTemplates,
-                interactionSource = interactionTemplates,
-                onClick = onSelectTemplates,
-                modifier = Modifier.testTag("nav_templates")
-            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(tabGap)
+            ) {
+                FloatingPillTabItem(
+                    label = stringResource(R.string.nav_scripts),
+                    iconRes = R.drawable.ic_tab_widgets,
+                    selected = onScripts,
+                    tabWidth = tabWidth,
+                    interactionSource = interactionScripts,
+                    onClick = onSelectScripts,
+                    modifier = Modifier.testTag("nav_scripts")
+                )
+                FloatingPillTabItem(
+                    label = stringResource(R.string.nav_templates),
+                    iconRes = R.drawable.ic_tab_templates,
+                    selected = onTemplates,
+                    tabWidth = tabWidth,
+                    interactionSource = interactionTemplates,
+                    onClick = onSelectTemplates,
+                    modifier = Modifier.testTag("nav_templates")
+                )
+            }
         }
     }
 }
@@ -320,6 +385,7 @@ private fun FloatingPillTabItem(
     label: String,
     iconRes: Int,
     selected: Boolean,
+    tabWidth: androidx.compose.ui.unit.Dp,
     interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -328,42 +394,18 @@ private fun FloatingPillTabItem(
     val pressed by interactionSource.collectIsPressedAsState()
 
     val itemScale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
+        targetValue = if (pressed) 0.94f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
         label = "tabScale"
     )
-    val lensAlpha by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(180),
-        label = "tabLensAlpha"
-    )
-
-    val activeFillBrush = remember {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFFE7E8EE).copy(alpha = 0.78f),
-                Color(0xFFDADBE3).copy(alpha = 0.72f),
-                Color(0xFFE2E3EA).copy(alpha = 0.80f)
-            )
-        )
-    }
-    val activeBorderBrush = remember {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.92f),
-                Color(0xFFD0D3DC).copy(alpha = 0.45f),
-                Color.White.copy(alpha = 0.72f)
-            )
-        )
-    }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .widthIn(min = 102.dp)
+            .width(tabWidth)
             .height(54.dp)
             .graphicsLayer {
                 scaleX = itemScale
@@ -376,20 +418,10 @@ private fun FloatingPillTabItem(
                 onClick = onClick
             )
     ) {
-        if (lensAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { alpha = lensAlpha }
-                    .background(activeFillBrush, tabShape)
-                    .border(1.dp, activeBorderBrush, tabShape)
-            )
-        }
-
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Image(
                 painter = painterResource(iconRes),
