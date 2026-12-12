@@ -47,35 +47,80 @@ import kotlin.math.roundToInt
 @Composable
 fun MinimalistAppHeader(
     title: String = "скриптлет",
+    headerBackdrop: LiquidGlassBackdropState? = null,
     leadingAction: (@Composable () -> Unit)? = null,
     trailingAction: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val actionCapsuleShape = remember { SmoothRoundedCornerShape(21.dp, DEFAULT_CORNER_SMOOTHING) }
+    val titlePillShape = remember { SmoothRoundedCornerShape(22.dp, DEFAULT_CORNER_SMOOTHING) }
+    val glassStyle = remember {
+        LiquidGlassStyle(
+            blurRadius = 16.dp,
+            cornerRadius = 21.dp,
+            bezelWidth = 12.dp,
+            refractionStrength = 14.dp,
+            chromaticDispersion = 2.4.dp,
+            tintColor = Color(0xFFF7F8FB),
+            tintAlpha = 0.48f,
+            elevation = 6.dp
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         if (leadingAction != null) {
-            Box(modifier = Modifier.align(Alignment.CenterStart)) {
-                leadingAction()
+            LiquidGlassSurface(
+                shape = actionCapsuleShape,
+                backdropState = headerBackdrop,
+                style = glassStyle,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(44.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    leadingAction()
+                }
             }
         }
 
-        Text(
-            text = title,
-            fontFamily = SfProFontFamily,
-            fontSize = 27.sp,
-            fontWeight = FontWeight.Normal,
-            letterSpacing = (-0.4).sp,
-            color = Color(0xFF111111),
-            maxLines = 1,
+        LiquidGlassSurface(
+            shape = titlePillShape,
+            backdropState = headerBackdrop,
+            style = glassStyle.copy(
+                cornerRadius = 22.dp,
+                tintAlpha = 0.52f,
+                elevation = 5.dp
+            ),
             modifier = Modifier.align(Alignment.Center)
-        )
+        ) {
+            Text(
+                text = title,
+                fontFamily = SfProFontFamily,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = (-0.4).sp,
+                color = Color(0xFF111111),
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp)
+            )
+        }
 
         if (trailingAction != null) {
-            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
-                trailingAction()
+            LiquidGlassSurface(
+                shape = actionCapsuleShape,
+                backdropState = headerBackdrop,
+                style = glassStyle,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(44.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    trailingAction()
+                }
             }
         }
     }

@@ -47,11 +47,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,9 +72,12 @@ import com.example.data.model.WidgetScript
 import com.example.engine.WidgetGridSize
 import com.example.engine.WidgetSpec
 import com.example.ui.components.BackgroundSettingsDialog
+import com.example.ui.components.LocalLiquidGlassBackdrop
 import com.example.ui.components.MinimalistAppHeader
 import com.example.ui.components.MinimalistShowcaseCard
 import com.example.ui.components.MinimalistVerticalScrollbar
+import com.example.ui.components.liquidGlassBackdropSource
+import com.example.ui.components.rememberLiquidGlassBackdropState
 import com.example.ui.theme.DEFAULT_CORNER_SMOOTHING
 import com.example.ui.theme.SfProFontFamily
 import com.example.ui.theme.SmoothRoundedCornerShape
@@ -106,50 +111,39 @@ fun ScriptsListScreen(
         pinnedWidgets.groupingBy { it.scriptId }.eachCount()
     }
 
+    val listBackdropState = rememberLiquidGlassBackdropState()
+    val shellBackdrop = LocalLiquidGlassBackdrop.current
+
+    LaunchedEffect(listState, listBackdropState, shellBackdrop) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect {
+                listBackdropState.notifyScrolled()
+                shellBackdrop?.notifyScrolled()
+            }
+    }
+
+    LaunchedEffect(scripts.size, cardPreviews.size, listBackdropState, shellBackdrop) {
+        listBackdropState.notifyScrolled()
+        shellBackdrop?.notifyScrolled()
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.White)
             .statusBarsPadding()
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            MinimalistAppHeader(
-                title = "скриптлет",
-                leadingAction = {
-                    IconButton(
-                        onClick = { showBackgroundDialog = true },
-                        modifier = Modifier.testTag("background_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "фоновая работа и разрешения",
-                            tint = Color(0xFF71717A),
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                },
-                trailingAction = {
-                    IconButton(
-                        onClick = { showCreateSheet = true },
-                        modifier = Modifier.testTag("new_script_fab")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.action_new_script),
-                            tint = Color(0xFF111111),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-            )
-
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .liquidGlassBackdropSource(listBackdropState)
+        ) {
             if (scripts.isEmpty()) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .padding(horizontal = 32.dp)
-                        .padding(bottom = 96.dp),
+                        .padding(top = 72.dp, bottom = 96.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -192,9 +186,7 @@ fun ScriptsListScreen(
                 }
             } else {
                 Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.TopCenter
                 ) {
                     LazyColumn(
@@ -205,8 +197,8 @@ fun ScriptsListScreen(
                         contentPadding = PaddingValues(
                             start = 20.dp,
                             end = 20.dp,
-                            top = 6.dp,
-                            bottom = 120.dp
+                            top = 76.dp,
+                            bottom = 124.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
@@ -293,11 +285,43 @@ fun ScriptsListScreen(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()
-                            .padding(end = 6.dp, top = 10.dp, bottom = 108.dp)
+                            .padding(end = 6.dp, top = 74.dp, bottom = 108.dp)
                     )
                 }
             }
         }
+
+        MinimalistAppHeader(
+            title = "скриптлет",
+            headerBackdrop = listBackdropState,
+            leadingAction = {
+                IconButton(
+                    onClick = { showBackgroundDialog = true },
+                    modifier = Modifier.testTag("background_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "фоновая работа и разрешения",
+                        tint = Color(0xFF52525B),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            },
+            trailingAction = {
+                IconButton(
+                    onClick = { showCreateSheet = true },
+                    modifier = Modifier.testTag("new_script_fab")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.action_new_script),
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+            },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         SnackbarHost(
             hostState = snackbarHostState,

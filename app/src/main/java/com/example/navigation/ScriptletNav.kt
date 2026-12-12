@@ -1,17 +1,20 @@
 package com.example.navigation
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
@@ -34,8 +36,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -52,6 +56,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.R
+import com.example.ui.components.LiquidGlassStyle
+import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.ProvideLiquidGlassEnvironment
+import com.example.ui.components.liquidGlassBackdropSource
+import com.example.ui.components.rememberLiquidGlassBackdropState
 import com.example.ui.screens.EditorScreen
 import com.example.ui.screens.ScriptsListScreen
 import com.example.ui.screens.TemplatesDocsScreen
@@ -108,127 +117,133 @@ fun ScriptletAppShell(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.White)
-    ) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (isTopLevel && useRail) {
-                NavigationRail(
-                    containerColor = Color.White
-                ) {
-                    NavigationRailItem(
-                        selected = onScripts,
-                        onClick = { navigateTab(ScriptsRoute) },
-                        icon = {
-                            Image(
-                                painter = painterResource(R.drawable.ic_tab_widgets),
-                                contentDescription = stringResource(R.string.nav_scripts),
-                                colorFilter = ColorFilter.tint(Color(0xFF111111)),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        label = { Text(stringResource(R.string.nav_scripts)) }
-                    )
+    val shellBackdropState = rememberLiquidGlassBackdropState()
 
-                    NavigationRailItem(
-                        selected = onTemplates,
-                        onClick = { navigateTab(TemplatesRoute) },
-                        icon = {
-                            Image(
-                                painter = painterResource(R.drawable.ic_tab_templates),
-                                contentDescription = stringResource(R.string.nav_templates),
-                                colorFilter = ColorFilter.tint(Color(0xFF111111)),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        label = { Text(stringResource(R.string.nav_templates)) }
-                    )
-                }
-            }
-
-            NavHost(
-                navController = navController,
-                startDestination = ScriptsRoute,
-                modifier = Modifier.weight(1f)
-            ) {
-                composable<ScriptsRoute> {
-                    ScriptsListScreen(
-                        scripts = scripts,
-                        pinnedWidgets = pinnedWidgets,
-                        cardPreviews = cardPreviews,
-                        loadingPreviewKeys = loadingPreviewKeys,
-                        onOpenScript = { id -> openEditor(id, false) },
-                        onCreateNew = { openEditor(null, false) },
-                        onCreateWithAi = { openEditor(null, true) },
-                        onPasteCode = { pasted ->
-                            viewModel.createFromPastedCode(pasted) { newId ->
-                                openEditor(newId, false)
-                            }
-                        },
-                        onDeleteScript = { id -> viewModel.deleteScript(id) }
-                    )
-                }
-
-                composable<TemplatesRoute> {
-                    TemplatesDocsScreen(
-                        cardPreviews = cardPreviews,
-                        loadingPreviewKeys = loadingPreviewKeys,
-                        onUseTemplate = { template ->
-                            viewModel.createFromTemplate(template) { newId ->
-                                openEditor(newId, false)
-                            }
-                        }
-                    )
-                }
-
-                composable<EditorRoute> { entry ->
-                    entry.toRoute<EditorRoute>()
-                    EditorScreen(
-                        state = editorState,
-                        onBack = { navController.popBackStack() },
-                        onNameChange = viewModel::updateName,
-                        onCodeChange = viewModel::updateCode,
-                        onInsertSnippet = viewModel::insertSnippet,
-                        onSelectGridSize = viewModel::selectGridSize,
-                        onParameterChange = viewModel::updateParameter,
-                        onRun = viewModel::runCurrentScript,
-                        onSave = { viewModel.saveCurrentScript(context) },
-                        onToggleConsole = viewModel::toggleConsole,
-                        onToggleWallpaper = viewModel::toggleWallpaper,
-                        onPinWidget = { viewModel.pinCurrentWidget(context) },
-                        onDismissBanner = viewModel::clearStatusBanner,
-                        onOpenAiSheet = viewModel::openAiSheet,
-                        onCloseAiSheet = viewModel::closeAiSheet,
-                        onAiPromptChange = viewModel::updateAiPrompt,
-                        onAddAiUris = { uris -> viewModel.addAiAttachments(context, uris) },
-                        onRemoveAiAttachment = viewModel::removeAiAttachment,
-                        onTriggerWidgetAction = viewModel::triggerWidgetAction,
-                        onToggleLivePreview = viewModel::toggleLivePreview,
-                        onRefreshLivePreview = viewModel::refreshLivePreview,
-                        onCycleOverflowMode = { viewModel.cycleOverflowMode(context) },
-                        onSyncOverflowMode = { id -> viewModel.syncOverflowMode(context, id) }
-                    )
-                }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = isTopLevel && !useRail,
-            enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
-            exit = fadeOut(tween(150)) + slideOutVertically(tween(160)) { it / 2 },
+    ProvideLiquidGlassEnvironment(backdropState = shellBackdropState) {
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 14.dp)
+                .fillMaxSize()
+                .background(Color.White)
         ) {
-            FloatingPillBottomNav(
-                onScripts = onScripts,
-                onTemplates = onTemplates,
-                onSelectScripts = { navigateTab(ScriptsRoute) },
-                onSelectTemplates = { navigateTab(TemplatesRoute) }
-            )
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (isTopLevel && useRail) {
+                    NavigationRail(
+                        containerColor = Color.White
+                    ) {
+                        NavigationRailItem(
+                            selected = onScripts,
+                            onClick = { navigateTab(ScriptsRoute) },
+                            icon = {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_tab_widgets),
+                                    contentDescription = stringResource(R.string.nav_scripts),
+                                    colorFilter = ColorFilter.tint(Color(0xFF111111)),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_scripts)) }
+                        )
+
+                        NavigationRailItem(
+                            selected = onTemplates,
+                            onClick = { navigateTab(TemplatesRoute) },
+                            icon = {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_tab_templates),
+                                    contentDescription = stringResource(R.string.nav_templates),
+                                    colorFilter = ColorFilter.tint(Color(0xFF111111)),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_templates)) }
+                        )
+                    }
+                }
+
+                NavHost(
+                    navController = navController,
+                    startDestination = ScriptsRoute,
+                    modifier = Modifier
+                        .weight(1f)
+                        .liquidGlassBackdropSource(shellBackdropState)
+                ) {
+                    composable<ScriptsRoute> {
+                        ScriptsListScreen(
+                            scripts = scripts,
+                            pinnedWidgets = pinnedWidgets,
+                            cardPreviews = cardPreviews,
+                            loadingPreviewKeys = loadingPreviewKeys,
+                            onOpenScript = { id -> openEditor(id, false) },
+                            onCreateNew = { openEditor(null, false) },
+                            onCreateWithAi = { openEditor(null, true) },
+                            onPasteCode = { pasted ->
+                                viewModel.createFromPastedCode(pasted) { newId ->
+                                    openEditor(newId, false)
+                                }
+                            },
+                            onDeleteScript = { id -> viewModel.deleteScript(id) }
+                        )
+                    }
+
+                    composable<TemplatesRoute> {
+                        TemplatesDocsScreen(
+                            cardPreviews = cardPreviews,
+                            loadingPreviewKeys = loadingPreviewKeys,
+                            onUseTemplate = { template ->
+                                viewModel.createFromTemplate(template) { newId ->
+                                    openEditor(newId, false)
+                                }
+                            }
+                        )
+                    }
+
+                    composable<EditorRoute> { entry ->
+                        entry.toRoute<EditorRoute>()
+                        EditorScreen(
+                            state = editorState,
+                            onBack = { navController.popBackStack() },
+                            onNameChange = viewModel::updateName,
+                            onCodeChange = viewModel::updateCode,
+                            onInsertSnippet = viewModel::insertSnippet,
+                            onSelectGridSize = viewModel::selectGridSize,
+                            onParameterChange = viewModel::updateParameter,
+                            onRun = viewModel::runCurrentScript,
+                            onSave = { viewModel.saveCurrentScript(context) },
+                            onToggleConsole = viewModel::toggleConsole,
+                            onToggleWallpaper = viewModel::toggleWallpaper,
+                            onPinWidget = { viewModel.pinCurrentWidget(context) },
+                            onDismissBanner = viewModel::clearStatusBanner,
+                            onOpenAiSheet = viewModel::openAiSheet,
+                            onCloseAiSheet = viewModel::closeAiSheet,
+                            onAiPromptChange = viewModel::updateAiPrompt,
+                            onAddAiUris = { uris -> viewModel.addAiAttachments(context, uris) },
+                            onRemoveAiAttachment = viewModel::removeAiAttachment,
+                            onTriggerWidgetAction = viewModel::triggerWidgetAction,
+                            onToggleLivePreview = viewModel::toggleLivePreview,
+                            onRefreshLivePreview = viewModel::refreshLivePreview,
+                            onCycleOverflowMode = { viewModel.cycleOverflowMode(context) },
+                            onSyncOverflowMode = { id -> viewModel.syncOverflowMode(context, id) }
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isTopLevel && !useRail,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
+                exit = fadeOut(tween(150)) + slideOutVertically(tween(160)) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 14.dp)
+            ) {
+                FloatingPillBottomNav(
+                    onScripts = onScripts,
+                    onTemplates = onTemplates,
+                    onSelectScripts = { navigateTab(ScriptsRoute) },
+                    onSelectTemplates = { navigateTab(TemplatesRoute) }
+                )
+            }
         }
     }
 }
@@ -242,13 +257,38 @@ private fun FloatingPillBottomNav(
     modifier: Modifier = Modifier
 ) {
     val outerShape = remember { SmoothRoundedCornerShape(32.dp, DEFAULT_CORNER_SMOOTHING) }
+    val interactionScripts = remember { MutableInteractionSource() }
+    val interactionTemplates = remember { MutableInteractionSource() }
+    val scriptsPressed by interactionScripts.collectIsPressedAsState()
+    val templatesPressed by interactionTemplates.collectIsPressedAsState()
+    val anyPressed = scriptsPressed || templatesPressed
 
-    Surface(
+    val barScale by animateFloatAsState(
+        targetValue = if (anyPressed) 1.015f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "liquidNavScale"
+    )
+
+    LiquidGlassSurface(
         shape = outerShape,
-        color = Color.White,
-        border = BorderStroke(1.dp, Color(0xFFE5E5E5)),
-        shadowElevation = 6.dp,
-        modifier = modifier
+        pressed = anyPressed,
+        style = LiquidGlassStyle(
+            blurRadius = 20.dp,
+            cornerRadius = 32.dp,
+            bezelWidth = 16.dp,
+            refractionStrength = 20.dp,
+            chromaticDispersion = 3.5.dp,
+            tintColor = Color(0xFFF7F8FB),
+            tintAlpha = 0.42f,
+            elevation = 12.dp
+        ),
+        modifier = modifier.graphicsLayer {
+            scaleX = barScale
+            scaleY = barScale
+        }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -259,6 +299,7 @@ private fun FloatingPillBottomNav(
                 label = stringResource(R.string.nav_scripts),
                 iconRes = R.drawable.ic_tab_widgets,
                 selected = onScripts,
+                interactionSource = interactionScripts,
                 onClick = onSelectScripts,
                 modifier = Modifier.testTag("nav_scripts")
             )
@@ -266,6 +307,7 @@ private fun FloatingPillBottomNav(
                 label = stringResource(R.string.nav_templates),
                 iconRes = R.drawable.ic_tab_templates,
                 selected = onTemplates,
+                interactionSource = interactionTemplates,
                 onClick = onSelectTemplates,
                 modifier = Modifier.testTag("nav_templates")
             )
@@ -278,29 +320,72 @@ private fun FloatingPillTabItem(
     label: String,
     iconRes: Int,
     selected: Boolean,
+    interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tabShape = remember { SmoothRoundedCornerShape(27.dp, DEFAULT_CORNER_SMOOTHING) }
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) Color(0xFFE4E4E7) else Color.Transparent,
-        animationSpec = tween(160),
-        label = "tabPillBg"
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val itemScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "tabScale"
+    )
+    val lensAlpha by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(180),
+        label = "tabLensAlpha"
     )
 
-    Surface(
-        shape = tabShape,
-        color = bgColor,
+    val activeFillBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFE7E8EE).copy(alpha = 0.78f),
+                Color(0xFFDADBE3).copy(alpha = 0.72f),
+                Color(0xFFE2E3EA).copy(alpha = 0.80f)
+            )
+        )
+    }
+    val activeBorderBrush = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.92f),
+                Color(0xFFD0D3DC).copy(alpha = 0.45f),
+                Color.White.copy(alpha = 0.72f)
+            )
+        )
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .widthIn(min = 100.dp)
+            .widthIn(min = 102.dp)
             .height(54.dp)
+            .graphicsLayer {
+                scaleX = itemScale
+                scaleY = itemScale
+            }
             .clip(tabShape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
     ) {
+        if (lensAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = lensAlpha }
+                    .background(activeFillBrush, tabShape)
+                    .border(1.dp, activeBorderBrush, tabShape)
+            )
+        }
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,

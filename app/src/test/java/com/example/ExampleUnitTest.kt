@@ -205,6 +205,98 @@ class ExampleUnitTest {
         }
         assertEquals(starterKeys.size, starterKeys.toSet().size)
     }
+
+    @Test
+    fun deterministicDebugKeystore_producesIdenticalCertificateFingerprint() {
+        fun buildPkcs12Bytes(seedStr: String): ByteArray {
+            val seed = seedStr.toByteArray(Charsets.UTF_8)
+            val rng = object : java.security.SecureRandom() {
+                private var counter = 0L
+                private var buf = ByteArray(0)
+                private var pos = 0
+
+                private fun refill() {
+                    val md = java.security.MessageDigest.getInstance("SHA-256")
+                    md.update(seed)
+                    val c = counter++
+                    for (i in 0 until 8) {
+                        md.update(((c ushr (i * 8)) and 0xFF).toByte())
+                    }
+                    buf = md.digest()
+                    pos = 0
+                }
+
+                @Synchronized
+                override fun nextBytes(bytes: ByteArray) {
+                    for (i in bytes.indices) {
+                        if (pos >= buf.size) refill()
+                        bytes[i] = buf[pos++]
+                    }
+                }
+
+                override fun generateSeed(numBytes: Int): ByteArray =
+                    ByteArray(numBytes).also { nextBytes(it) }
+            }
+
+            fun derLen(len: Int): ByteArray = when {
+                len < 128 -> byteArrayOf(len.toByte())
+                len < 256 -> byteArrayOf(0x81.toByte(), len.toByte())
+                else -> byteArrayOf(0x82.toByte(), (len ushr 8).toByte(), len.toByte())
+            }
+
+            fun tlv(tag: Int, content: ByteArray): ByteArray {
+                val l = derLen(content.size)
+                return byteArrayOf(tag.toByte()) + l + content
+            }
+
+            val kpg = java.security.KeyPairGenerator.getInstance("RSA")
+            kpg.initialize(2048, rng)
+            val kp = kpg.generateKeyPair()
+
+            val algId = byteArrayOf(
+                0x30, 0x0D, 0x06, 0x09,
+                0x2A, 0x86.toByte(), 0x48, 0x86.toByte(), 0xF7.toByte(), 0x0D, 0x01, 0x01, 0x0B,
+                0x05, 0x00
+            )
+            val cnAttr = tlv(0x30, byteArrayOf(0x06, 0x03, 0x55, 0x04, 0x03) + tlv(0x0C, "Android Debug".toByteArray(Charsets.UTF_8)))
+            val name = tlv(0x30, tlv(0x31, cnAttr))
+            val validity = tlv(
+                0x30,
+                tlv(0x17, "250101000000Z".toByteArray(Charsets.US_ASCII)) +
+                    tlv(0x17, "491231235959Z".toByteArray(Charsets.US_ASCII))
+            )
+            val version = byteArrayOf(0xA0.toByte(), 0x03, 0x02, 0x01, 0x02)
+            val serial = byteArrayOf(0x02, 0x01, 0x01)
+            val tbs = tlv(0x30, version + serial + algId + name + validity + name + kp.public.encoded)
+
+            val sig = java.security.Signature.getInstance("SHA256withRSA").run {
+                initSign(kp.private)
+                update(tbs)
+                sign()
+            }
+            val certDer = tlv(0x30, tbs + algId + tlv(0x03, byteArrayOf(0x00) + sig))
+            val cert = java.security.cert.CertificateFactory.getInstance("X.509")
+                .generateCertificate(java.io.ByteArrayInputStream(certDer))
+
+            val ks = java.security.KeyStore.getInstance("PKCS12")
+            ks.load(null, null)
+            ks.setKeyEntry("androiddebugkey", kp.private, "android".toCharArray(), arrayOf(cert))
+            return java.io.ByteArrayOutputStream().also { ks.store(it, "android".toCharArray()) }.toByteArray()
+        }
+
+        val ksBytes1 = buildPkcs12Bytes("zaplessen/scriptlet:scriptlet-debug-v1")
+        val ksBytes2 = buildPkcs12Bytes("zaplessen/scriptlet:scriptlet-debug-v1")
+
+        fun certSha256(ksBytes: ByteArray): String {
+            val ks = java.security.KeyStore.getInstance("PKCS12")
+            ks.load(java.io.ByteArrayInputStream(ksBytes), "android".toCharArray())
+            val cert = ks.getCertificate("androiddebugkey")
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+            return digest.joinToString(":") { "%02X".format(it) }
+        }
+
+        assertEquals(certSha256(ksBytes1), certSha256(ksBytes2))
+    }
 }
 
 

@@ -18,7 +18,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.release.tag_name || github.ref_name }}
+  group: build-apk-${{ github.event.release.tag_name || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -38,11 +38,20 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Restore cached debug keystore
+        if: hashFiles('debug.keystore.base64') == ''
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: scriptlet-debug-keystore-v4-${{ github.repository }}
 
       - name: Accept Android SDK licenses
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
           if [ -n "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           fi
@@ -53,19 +62,166 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           RAW_TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
+          REPO_NAME: ${{ github.repository }}
+          VERSION_CODE: ${{ github.run_number }}
         run: |
-          chmod +x gradlew
           mkdir -p dist
           SAFE_TAG="${RAW_TAG//\//-}"
+          SAFE_TAG="${SAFE_TAG:-latest}"
+          export VERSION_NAME="${SAFE_TAG#v}"
+          [ -f .env.example ] || touch .env.example
+
+          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            GRADLE_CMD="./gradlew"
+          else
+            GRADLE_CMD="gradle"
+          fi
 
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d -i > "$RUNNER_TEMP/upload-keystore.jks"
             export KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
-            ./gradlew :app:assembleRelease --no-daemon
+            "$GRADLE_CMD" :app:assembleRelease --no-daemon
             cp app/build/outputs/apk/release/app-release.apk "dist/Scriptlet-${SAFE_TAG}.apk"
           else
-            base64 -d -i debug.keystore.base64 > debug.keystore
-            ./gradlew :app:assembleDebug --no-daemon
+            if [ ! -f debug.keystore ]; then
+              if [ -f debug.keystore.base64 ]; then
+                base64 -d -i debug.keystore.base64 > debug.keystore
+              else
+                cat << 'JAVA_EOF' > "$RUNNER_TEMP/DeterministicDebugKeystore.java"
+          import java.io.ByteArrayInputStream;
+          import java.io.ByteArrayOutputStream;
+          import java.io.FileOutputStream;
+          import java.nio.charset.StandardCharsets;
+          import java.security.KeyPair;
+          import java.security.KeyPairGenerator;
+          import java.security.KeyStore;
+          import java.security.MessageDigest;
+          import java.security.SecureRandom;
+          import java.security.Signature;
+          import java.security.cert.Certificate;
+          import java.security.cert.CertificateFactory;
+
+          public class DeterministicDebugKeystore {
+              private static byte[] derLen(int len) {
+                  if (len < 128) return new byte[]{(byte) len};
+                  if (len < 256) return new byte[]{(byte) 0x81, (byte) len};
+                  return new byte[]{(byte) 0x82, (byte) (len >>> 8), (byte) len};
+              }
+
+              private static byte[] concat(byte[]... parts) throws Exception {
+                  ByteArrayOutputStream out = new ByteArrayOutputStream();
+                  for (byte[] p : parts) out.write(p);
+                  return out.toByteArray();
+              }
+
+              private static byte[] tlv(int tag, byte[] content) throws Exception {
+                  return concat(new byte[]{(byte) tag}, derLen(content.length), content);
+              }
+
+              public static void main(String[] args) throws Exception {
+                  final byte[] seed = args[0].getBytes(StandardCharsets.UTF_8);
+                  final String outPath = args[1];
+                  SecureRandom rng = new SecureRandom() {
+                      private long counter = 0L;
+                      private byte[] buf = new byte[0];
+                      private int pos = 0;
+
+                      private void refill() {
+                          try {
+                              MessageDigest md = MessageDigest.getInstance("SHA-256");
+                              md.update(seed);
+                              long c = counter++;
+                              for (int i = 0; i < 8; i++) {
+                                  md.update((byte) ((c >>> (i * 8)) & 0xFF));
+                              }
+                              buf = md.digest();
+                              pos = 0;
+                          } catch (Exception e) {
+                              throw new RuntimeException(e);
+                          }
+                      }
+
+                      @Override
+                      public synchronized void nextBytes(byte[] bytes) {
+                          for (int i = 0; i < bytes.length; i++) {
+                              if (pos >= buf.length) refill();
+                              bytes[i] = buf[pos++];
+                          }
+                      }
+
+                      @Override
+                      public byte[] generateSeed(int numBytes) {
+                          byte[] out = new byte[numBytes];
+                          nextBytes(out);
+                          return out;
+                      }
+                  };
+
+                  KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
+                  kpg.initialize(2048, rng);
+                  KeyPair kp = kpg.generateKeyPair();
+
+                  byte[] algId = new byte[]{
+                      0x30, 0x0D, 0x06, 0x09,
+                      0x2A, (byte) 0x86, 0x48, (byte) 0x86, (byte) 0xF7, 0x0D, 0x01, 0x01, 0x0B,
+                      0x05, 0x00
+                  };
+                  byte[] cnAttr = tlv(
+                      0x30,
+                      concat(
+                          new byte[]{0x06, 0x03, 0x55, 0x04, 0x03},
+                          tlv(0x0C, "Android Debug".getBytes(StandardCharsets.UTF_8))
+                      )
+                  );
+                  byte[] name = tlv(0x30, tlv(0x31, cnAttr));
+                  byte[] validity = tlv(
+                      0x30,
+                      concat(
+                          tlv(0x17, "250101000000Z".getBytes(StandardCharsets.US_ASCII)),
+                          tlv(0x17, "491231235959Z".getBytes(StandardCharsets.US_ASCII))
+                      )
+                  );
+                  byte[] version = new byte[]{(byte) 0xA0, 0x03, 0x02, 0x01, 0x02};
+                  byte[] serial = new byte[]{0x02, 0x01, 0x01};
+                  byte[] tbs = tlv(0x30, concat(version, serial, algId, name, validity, name, kp.getPublic().getEncoded()));
+
+                  Signature signer = Signature.getInstance("SHA256withRSA");
+                  signer.initSign(kp.getPrivate());
+                  signer.update(tbs);
+                  byte[] sig = signer.sign();
+
+                  byte[] certDer = tlv(0x30, concat(tbs, algId, tlv(0x03, concat(new byte[]{0x00}, sig))));
+                  Certificate cert = CertificateFactory.getInstance("X.509")
+                      .generateCertificate(new ByteArrayInputStream(certDer));
+
+                  KeyStore ks = KeyStore.getInstance("PKCS12");
+                  ks.load(null, null);
+                  ks.setKeyEntry("androiddebugkey", kp.getPrivate(), "android".toCharArray(), new Certificate[]{cert});
+                  try (FileOutputStream fos = new FileOutputStream(outPath)) {
+                      ks.store(fos, "android".toCharArray());
+                  }
+              }
+          }
+          JAVA_EOF
+                if java "$RUNNER_TEMP/DeterministicDebugKeystore.java" "${REPO_NAME}:scriptlet-debug-v1" debug.keystore; then
+                  echo "Generated deterministic debug.keystore"
+                else
+                  keytool -genkeypair -v \
+                    -keystore debug.keystore \
+                    -storepass android \
+                    -alias androiddebugkey \
+                    -keypass android \
+                    -keyalg RSA \
+                    -keysize 2048 \
+                    -validity 10000 \
+                    -dname "CN=Android Debug,O=Android,C=US"
+                fi
+              fi
+            fi
+
+            keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
+            "$GRADLE_CMD" :app:assembleDebug --no-daemon
             cp app/build/outputs/apk/debug/app-debug.apk "dist/Scriptlet-${SAFE_TAG}.apk"
           fi
 

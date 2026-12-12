@@ -44,11 +44,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,9 +71,12 @@ import com.example.data.StarterScripts
 import com.example.engine.WidgetGridSize
 import com.example.engine.WidgetSpec
 import com.example.ui.components.BackgroundSettingsDialog
+import com.example.ui.components.LocalLiquidGlassBackdrop
 import com.example.ui.components.MinimalistAppHeader
 import com.example.ui.components.MinimalistShowcaseCard
 import com.example.ui.components.MinimalistVerticalScrollbar
+import com.example.ui.components.liquidGlassBackdropSource
+import com.example.ui.components.rememberLiquidGlassBackdropState
 import com.example.ui.theme.DEFAULT_CORNER_SMOOTHING
 import com.example.ui.theme.SfProFontFamily
 import com.example.ui.theme.SmoothRoundedCornerShape
@@ -277,104 +282,120 @@ fun TemplatesDocsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
+    val listBackdropState = rememberLiquidGlassBackdropState()
+    val shellBackdrop = LocalLiquidGlassBackdrop.current
+
+    LaunchedEffect(listState, listBackdropState, shellBackdrop) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect {
+                listBackdropState.notifyScrolled()
+                shellBackdrop?.notifyScrolled()
+            }
+    }
+
+    LaunchedEffect(cardPreviews.size, listBackdropState, shellBackdrop) {
+        listBackdropState.notifyScrolled()
+        shellBackdrop?.notifyScrolled()
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.White)
             .statusBarsPadding()
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            MinimalistAppHeader(
-                title = "скриптлет",
-                leadingAction = {
-                    IconButton(onClick = { showBackgroundDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "фоновая работа и разрешения",
-                            tint = Color(0xFF71717A),
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                },
-                trailingAction = {
-                    IconButton(
-                        onClick = { showApiSheet = true },
-                        modifier = Modifier.testTag("tab_api_docs")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Code,
-                            contentDescription = "апи-шпаргалка",
-                            tint = Color(0xFF111111),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            )
-
-            Box(
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .liquidGlassBackdropSource(listBackdropState),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter
+                    .widthIn(max = 600.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = 76.dp,
+                    bottom = 124.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .widthIn(max = 600.dp)
-                        .fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 20.dp,
-                        end = 20.dp,
-                        top = 6.dp,
-                        bottom = 120.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    items(StarterScripts.templates, key = { it.id }) { template ->
-                        val previewKey = ScriptletViewModel.templatePreviewKey(template.id)
-                        val previewSpec = cardPreviews[previewKey]
-                        val gridSize = WidgetGridSize.parse(template.defaultSize)
+                items(StarterScripts.templates, key = { it.id }) { template ->
+                    val previewKey = ScriptletViewModel.templatePreviewKey(template.id)
+                    val previewSpec = cardPreviews[previewKey]
+                    val gridSize = WidgetGridSize.parse(template.defaultSize)
 
-                        MinimalistShowcaseCard(
-                            title = template.name,
-                            description = template.description,
-                            previewSpec = previewSpec,
-                            gridSize = gridSize,
-                            fallbackPreviewLabel = "предпросмотр\nшаблона",
-                            isPreviewLoading = previewSpec == null && previewKey in loadingPreviewKeys,
-                            onClick = { onUseTemplate(template) },
-                            modifier = Modifier.testTag("use_template_${template.id}"),
-                            topTrailingSlot = {
-                                IconButton(
-                                    onClick = {
-                                        clipboard.setText(AnnotatedString(template.code))
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("код «${template.name}» скопирован")
-                                        }
-                                    },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = "скопировать код",
-                                        tint = Color(0xFFB4B4BA),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                    MinimalistShowcaseCard(
+                        title = template.name,
+                        description = template.description,
+                        previewSpec = previewSpec,
+                        gridSize = gridSize,
+                        fallbackPreviewLabel = "предпросмотр\nшаблона",
+                        isPreviewLoading = previewSpec == null && previewKey in loadingPreviewKeys,
+                        onClick = { onUseTemplate(template) },
+                        modifier = Modifier.testTag("use_template_${template.id}"),
+                        topTrailingSlot = {
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(template.code))
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("код «${template.name}» скопирован")
+                                    }
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "скопировать код",
+                                    tint = Color(0xFFB4B4BA),
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
-                        )
-                    }
+                        }
+                    )
                 }
-
-                MinimalistVerticalScrollbar(
-                    listState = listState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .padding(end = 6.dp, top = 10.dp, bottom = 108.dp)
-                )
             }
+
+            MinimalistVerticalScrollbar(
+                listState = listState,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(end = 6.dp, top = 74.dp, bottom = 108.dp)
+            )
         }
+
+        MinimalistAppHeader(
+            title = "скриптлет",
+            headerBackdrop = listBackdropState,
+            leadingAction = {
+                IconButton(onClick = { showBackgroundDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "фоновая работа и разрешения",
+                        tint = Color(0xFF52525B),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            },
+            trailingAction = {
+                IconButton(
+                    onClick = { showApiSheet = true },
+                    modifier = Modifier.testTag("tab_api_docs")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Code,
+                        contentDescription = "апи-шпаргалка",
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         SnackbarHost(
             hostState = snackbarHostState,
